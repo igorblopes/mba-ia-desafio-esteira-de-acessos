@@ -1,0 +1,12 @@
+{
+  "status": "VALIDADO",
+  "profiles": {
+    "Carla Mendes": {"time": "risco", "nivel": "pleno", "nao_sensiveis": 8, "sensiveis": 0},
+    "Rodrigo Salles": {"time": "dados", "nivel": "pleno", "nao_sensiveis": 8, "sensiveis": 0},
+    "Beatriz Nunes": {"time": "plataforma", "nivel": "senior", "nao_sensiveis": 8, "sensiveis": 2},
+    "Tiago Prado": {"time": "plataforma", "nivel": "senior", "nao_sensiveis": 8, "sensiveis": 2},
+    "Renata Duarte": {"time": "pagamentos", "nivel": "junior", "nao_sensiveis": 7, "sensiveis": 0}
+  },
+  "catalogo_recursos": 19,
+  "efeitos_externos": false
+}

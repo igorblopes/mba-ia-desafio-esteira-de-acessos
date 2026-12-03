@@ -110,11 +110,25 @@ class RecursoAcesso(ModeloDominio):
         )
 
 
+class RecursoPolitica(ModeloDominio):
+    """Recurso abstrato da política, ainda sem colaborador associado."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    sistema: SistemaExterno
+    recurso: str = Field(min_length=1)
+
+    @property
+    def chave(self) -> tuple[str, str]:
+        return self.sistema.value, self.recurso
+
+
 class PlanoAcessos(ModeloDominio):
+    model_config = ConfigDict(frozen=True, extra="forbid")
     pedido_id: PedidoId
     colaborador_id: str
     nao_sensiveis: tuple[RecursoAcesso, ...] = ()
     sensiveis: tuple[RecursoAcesso, ...] = ()
+    politica_hash: str | None = None
 
     @model_validator(mode="after")
     def validar_consistencia(self) -> "PlanoAcessos":
@@ -140,10 +154,11 @@ class PlanoAcessos(ModeloDominio):
 
 
 class PoliticaAcessos(ModeloDominio):
-    todos: tuple[RecursoAcesso, ...] = ()
-    por_time: dict[str, tuple[RecursoAcesso, ...]] = Field(default_factory=dict)
-    por_nivel: dict[str, tuple[RecursoAcesso, ...]] = Field(default_factory=dict)
-    sensiveis: tuple[RecursoAcesso, ...] = ()
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    todos: tuple[RecursoPolitica, ...] = ()
+    por_time: dict[str, tuple[RecursoPolitica, ...]] = Field(default_factory=dict)
+    por_nivel: dict[str, tuple[RecursoPolitica, ...]] = Field(default_factory=dict)
+    sensiveis: tuple[RecursoPolitica, ...] = ()
 
 
 class TentativaOperacao(ModeloDominio):
