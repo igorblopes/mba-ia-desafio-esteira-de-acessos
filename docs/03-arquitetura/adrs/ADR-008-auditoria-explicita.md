@@ -7,3 +7,6 @@
 - Requisitos: RF-018/020, RNF-008, cenário 11.
 - Validação: consulta de trilha e restart.
 
+## Validação no Passo 5
+
+A superfície de callbacks de `BasePlugin` foi inspecionada, mas o coletor final de auditoria ainda não foi implementado. A decisão por auditoria explícita permanece; callbacks são pontos de integração, não a garantia de durabilidade.

@@ -8,3 +8,6 @@
 - Requisitos: RF-012, RN-015, G4.
 - Validação: POC-05 e cenário 2.
 
+## Validação no Passo 5
+
+Fan-out por edges e fan-in por `JoinNode` foram validados no ADK 2.2.0. O pacote instalado não exporta `ParallelNode`/`SequentialNode`; a arquitetura deve usar o contrato efetivamente fixado no lockfile.

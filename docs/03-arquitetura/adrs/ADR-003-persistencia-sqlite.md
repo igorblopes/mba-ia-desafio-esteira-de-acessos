@@ -9,3 +9,6 @@
 - Requisitos: RF-019, RNF-006/008/015.
 - Validação: POC-07 e teste de restart.
 
+## Validação no Passo 5
+
+`SqliteSessionService` do ADK 2.2.0 foi validado como mecanismo de sessão local e retomada. Ele não substitui as tabelas transacionais da aplicação nem a estratégia de concorrência/backup de produção.
