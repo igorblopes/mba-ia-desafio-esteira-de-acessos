@@ -12,3 +12,7 @@
 ## Validação no Passo 5
 
 `SqliteSessionService` do ADK 2.2.0 foi validado como mecanismo de sessão local e retomada. Ele não substitui as tabelas transacionais da aplicação nem a estratégia de concorrência/backup de produção.
+
+## Implementação no Passo 7
+
+SQLite foi implementado para o estado de negócio com schema versionado, foreign keys, WAL, timeout e transações curtas. O serviço nativo SqliteSessionService permanece responsável pelo estado da sessão ADK; a associação pedido–sessão é persistida pela aplicação. A atomicidade entre os dois mecanismos não é prometida.
