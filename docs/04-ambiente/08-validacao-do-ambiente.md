@@ -9,7 +9,7 @@
 | MCP | executado no Passo 2; consultas e log confirmados |
 | Reset/estado/verificador | executados no Passo 2, código 0 para colaboradores |
 | Testes | 10 passed no Passo 2 |
-| Clone limpo | será validado a partir do commit desta fundação |
+| Clone limpo | commit `2e27359`; `uv sync --locked`, imports, verificador e 10 testes passaram; serviços, reset e MCP validados |
 
 Os itens pendentes serão executados antes do commit/publicação. Não se declara ainda ambiente concluído.
 
