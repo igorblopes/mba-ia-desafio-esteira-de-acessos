@@ -6,7 +6,7 @@ from typing import Protocol, Sequence
 from ..domain.enums import ResultadoConsulta, SistemaExterno
 from ..domain.models import (
     CatalogoCargos, Colaborador, EventoAuditoria, OperacaoAcesso, Pedido,
-    Pendencia, ResultadoOperacao, Time, Cargo,
+    Pendencia, PedidoInterpretado, ResultadoOperacao, ResultadoValidacaoPedido, Time, Cargo,
 )
 from ..domain.value_objects import OperacaoId, PedidoId, PendenciaId, SessionId
 
@@ -71,7 +71,7 @@ class InterpretarPedido(Protocol):
 
 
 class ValidarPedido(Protocol):
-    async def executar(self, pedido: Pedido) -> Pedido: ...
+    async def executar(self, pedido: PedidoInterpretado) -> ResultadoValidacaoPedido: ...
 
 
 class GerenciarPendencias(Protocol):

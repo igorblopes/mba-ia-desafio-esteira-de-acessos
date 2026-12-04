@@ -97,3 +97,21 @@ class ResultadoConsulta(StrEnum):
     ENTRADA_INVALIDA = "entrada_invalida"
     ERRO_TECNICO = "erro_tecnico"
     INDISPONIVEL = "indisponivel"
+
+
+class ResultadoValidacao(StrEnum):
+    VALIDADO = "validado"
+    AGUARDANDO_INFORMACOES = "aguardando_informacoes"
+    INVALIDO = "invalido"
+    AMBIGUO = "ambiguo"
+    FALHA_TECNICA = "falha_tecnica"
+
+
+class TipoProblemaValidacao(StrEnum):
+    CAMPO_AUSENTE = "campo_ausente"
+    ENTIDADE_INEXISTENTE = "entidade_inexistente"
+    VALOR_INVALIDO = "valor_invalido"
+    INFORMACAO_AMBIGUA = "informacao_ambigua"
+    INFORMACAO_CONTRADITORIA = "informacao_contraditoria"
+    IDENTIFICACAO_INSUFICIENTE = "identificacao_insuficiente"
+    FALHA_TECNICA = "falha_tecnica"

@@ -9,6 +9,7 @@ from .enums import (
     DecisaoAprovacao, EstadoOperacao, EstadoPendencia, EstadoPedido,
     EstadoTentativa, EtapaAuditoria, ResultadoConsulta, ResultadoSemantico,
     SistemaExterno, SituacaoPublica, TipoOperacao, TipoPendencia, TipoPedido,
+    ResultadoValidacao, TipoProblemaValidacao,
 )
 from .exceptions import (
     InvarianteViolada, PendenciaIncompativel, PendenciaJaConsumida,
@@ -97,6 +98,33 @@ PedidoValidado = Annotated[
     PedidoAdmissaoValidado | PedidoDesligamentoValidado,
     Field(discriminator="tipo"),
 ]
+
+
+class ProblemaValidacao(ModeloDominio):
+    campo: str
+    tipo: TipoProblemaValidacao
+    mensagem: str
+    valor_informado: str | None = None
+    informacao_necessaria: str | None = None
+
+
+class ResultadoValidacaoPedido(ModeloDominio):
+    """Resultado determinístico; a saída do agente nunca é autorização."""
+
+    resultado: ResultadoValidacao
+    pedido_interpretado: PedidoInterpretado
+    informacoes_confirmadas: dict[str, str] = Field(default_factory=dict)
+    problemas: tuple[ProblemaValidacao, ...] = ()
+    pedido_validado: PedidoValidado | None = None
+
+    @model_validator(mode="after")
+    def validar_barreira(self) -> "ResultadoValidacaoPedido":
+        if self.resultado == ResultadoValidacao.VALIDADO:
+            if self.pedido_validado is None or self.problemas:
+                raise ValueError("resultado validado exige pedido sem problemas")
+        elif self.pedido_validado is not None:
+            raise ValueError("pedido validado não pode existir com resultado pendente")
+        return self
 
 
 class RecursoAcesso(ModeloDominio):

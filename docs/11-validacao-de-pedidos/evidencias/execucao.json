@@ -1,0 +1,15 @@
+{
+  "status": "VALIDADO_CONTROLADO",
+  "fonte_diretorio": "gateway_fake_com_contrato_DiretorioGateway",
+  "cenarios_executados": [
+    "admissao_completa",
+    "admissao_time_ausente",
+    "admissao_time_inexistente",
+    "admissao_time_confirmado",
+    "desligamento_colaborador_existente",
+    "desligamento_colaborador_inexistente"
+  ],
+  "efeitos_externos_de_escrita": 0,
+  "credenciais_registradas": false,
+  "integracao_mcp_real": "pendente_de_servidor_em_execucao"
+}
