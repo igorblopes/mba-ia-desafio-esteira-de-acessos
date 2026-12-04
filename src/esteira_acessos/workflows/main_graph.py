@@ -52,13 +52,26 @@ class MainWorkflowDependencies:
     validator: PedidoValidator
     run_admission: Callable[[MainValidationContext], Awaitable[Any]] | None = None
     run_offboarding: Callable[[MainValidationContext], Awaitable[Any]] | None = None
+    create_clarification: Callable[[MainValidationContext, str], Awaitable[None]] | None = None
 
 
 def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
     """Ponto único de entrada ADK; subworkflows são dependências, não cópias."""
 
-    async def receber_pedido(node_input: MainWorkflowInput) -> MainWorkflowInput:
-        return node_input
+    async def receber_pedido(node_input: Any) -> MainWorkflowInput:
+        if isinstance(node_input, MainWorkflowInput):
+            return node_input
+        if isinstance(node_input, dict):
+            return MainWorkflowInput.model_validate(node_input)
+        content_parts = getattr(node_input, "parts", ())
+        text_parts = [getattr(part, "text", None) for part in content_parts]
+        text = next((value for value in text_parts if value), None)
+        if text is None:
+            raise ValueError("entrada inicial do workflow não contém texto estruturado")
+        try:
+            return MainWorkflowInput.model_validate_json(text)
+        except ValueError as exc:
+            raise ValueError("entrada inicial do workflow não é MainWorkflowInput") from exc
 
     async def interpretar_pedido(node_input: MainWorkflowInput) -> MainInterpretationContext:
         interpreted = await dependencies.interpreter.interpretar(InterpretationRequest(
@@ -114,6 +127,8 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
     async def solicitar_esclarecimento(node_input: dict) -> RequestInput:
         context = MainValidationContext.model_validate(node_input)
         message = construir_pergunta(context.validacao.problemas, context.pedido.pessoa)
+        if dependencies.create_clarification is not None:
+            await dependencies.create_clarification(context, message)
         return RequestInput(
             message=message,
             responseSchema={

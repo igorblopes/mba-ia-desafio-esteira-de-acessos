@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from ..application.http_workflow import (
     ExecucaoNaoConfigurada, HttpWorkflowService, PendenciaConflito, PedidoNaoEncontrado,
 )
+from ..application.execution import ADKExecutionError
 from .schemas import AbrirPedidoRequest, AuditoriaPublica, PedidoEstadoResponse, RespostaPedidoRequest
 
 router = APIRouter(prefix="/pedidos", tags=["pedidos"])
@@ -20,6 +21,8 @@ async def abrir_pedido(body: AbrirPedidoRequest, workflow: HttpWorkflowService =
         return await workflow.abrir_pedido(body.texto)
     except ExecucaoNaoConfigurada as exc:
         raise HTTPException(status_code=503, detail="execução do workflow indisponível") from exc
+    except ADKExecutionError as exc:
+        raise HTTPException(status_code=503, detail="execução do workflow indisponível") from exc
 
 
 @router.post("/{pedido_id}/respostas", response_model=PedidoEstadoResponse)
@@ -33,6 +36,8 @@ async def responder_pendencia(
     except PendenciaConflito as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ExecucaoNaoConfigurada as exc:
+        raise HTTPException(status_code=503, detail="execução do workflow indisponível") from exc
+    except ADKExecutionError as exc:
         raise HTTPException(status_code=503, detail="execução do workflow indisponível") from exc
 
 

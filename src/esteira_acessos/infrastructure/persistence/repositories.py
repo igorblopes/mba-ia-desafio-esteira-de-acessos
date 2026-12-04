@@ -255,7 +255,9 @@ class PendenciaSqliteRepository:
                 "SELECT 1 FROM respostas_humanas WHERE pendencia_id = ?", (pendencia_id,)
             ).fetchone() is not None
 
-    async def associar_interrupcao(self, pendencia_id: PendenciaId, interrupt_id: str) -> bool:
+    async def associar_interrupcao(
+        self, pendencia_id: PendenciaId, interrupt_id: str, session_id: str | None = None,
+    ) -> bool:
         """Registra a referência ADK depois que RequestInput emite o evento."""
         with self.database.transaction() as connection:
             row = connection.execute(
@@ -265,7 +267,10 @@ class PendenciaSqliteRepository:
             if row is None:
                 return False
             pending = _PENDENCIA_ADAPTER.validate_json(row["payload_json"])
-            updated_pending = pending.model_copy(update={"adk_interrupt_id": interrupt_id})
+            updated_pending = pending.model_copy(update={
+                "adk_interrupt_id": interrupt_id,
+                "adk_session_id": session_id or pending.adk_session_id,
+            })
             connection.execute(
                 "UPDATE pendencias SET payload_json=?, version=version+1 WHERE pendencia_id=? AND estado='aguardando_resposta'",
                 (_json(updated_pending), pendencia_id),

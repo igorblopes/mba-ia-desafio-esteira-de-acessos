@@ -12,7 +12,10 @@ from ..infrastructure.persistence.repositories import (
 from .routes import router
 
 
-def create_app(workflow_service: HttpWorkflowService | None = None) -> FastAPI:
+def create_app(
+    workflow_service: HttpWorkflowService | None = None,
+    workflow_executor=None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if workflow_service is None:
@@ -23,7 +26,7 @@ def create_app(workflow_service: HttpWorkflowService | None = None) -> FastAPI:
                 PedidoSqliteRepository(database),
                 PendenciaSqliteRepository(database),
                 AuditoriaSqliteRepository(database),
-                executor=None,
+                executor=workflow_executor,
             )
         else:
             app.state.workflow_service = workflow_service

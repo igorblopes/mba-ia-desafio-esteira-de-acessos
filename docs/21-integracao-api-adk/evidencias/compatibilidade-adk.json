@@ -1,0 +1,15 @@
+{
+  "adk_version": "2.2.0",
+  "app_root": "grafo_principal_nimbus",
+  "session_service": "SqliteSessionService",
+  "runner_api": "Runner(app=..., session_service=...)",
+  "execution_api": "Runner.run_async",
+  "request_input_detection": "Event.long_running_tool_ids",
+  "resume_api": "Content(FunctionResponse(name=adk_request_input, id=interrupt))",
+  "observed": {
+    "same_invocation_id_on_resume": true,
+    "session_recovered_from_sqlite": true,
+    "suspension_checkpoint_persisted": true
+  },
+  "scope": "validacao_isolada_do_adaptador; nao_homologacao_http_ponta_a_ponta"
+}
