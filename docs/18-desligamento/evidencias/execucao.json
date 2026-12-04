@@ -1,0 +1,25 @@
+{
+  "status": "VALIDADO_MARCOS_E_PRISCILA",
+  "catalog": {"github_teams": 5, "chat_channels": 6},
+  "marcos_vieira": {
+    "directory": "encontrado",
+    "discovered": 9,
+    "revoked": 9,
+    "residuals": 0,
+    "verifier": "CONFORME"
+  },
+  "priscila_alencar": {
+    "directory": "encontrado",
+    "discovered": 8,
+    "revoked": 8,
+    "email_failures_configured": 2,
+    "residuals": 0,
+    "verifier": "CONFORME"
+  },
+  "third_party_isolation": {
+    "checked": "priscila_after_marcos",
+    "preserved": true
+  },
+  "simulator_reset": true,
+  "credentials_recorded": false
+}

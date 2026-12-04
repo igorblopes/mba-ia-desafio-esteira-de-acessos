@@ -90,5 +90,12 @@ class CloudResilientStrategy:
             return existing
         return await self.executor.executar(operation, lambda op: self.adapter.criar_atribuicao(collaborator, papel, op.chave_idempotencia), lambda op: lookup())
 
-    async def remover(self, operation: OperacaoAcesso, identificador_externo: str) -> ResultadoOperacao:
-        return await self.executor.executar(operation, lambda op: self.adapter.remover_atribuicao(identificador_externo, op.chave_idempotencia))
+    async def remover(self, operation: OperacaoAcesso, identificador_externo: str, collaborator: Colaborador | None = None) -> ResultadoOperacao:
+        async def reconcile(op):
+            if collaborator is None:
+                return None
+            assignments = await self.adapter.listar_atribuicoes(collaborator)
+            if not any(item.identificador_externo == identificador_externo for item in assignments):
+                return _same_operation(result(SistemaExterno.NUVEM, operation.recurso, operation.chave_idempotencia, ResultadoSemantico.JA_AUSENTE, external_id=identificador_externo), operation)
+            return None
+        return await self.executor.executar(operation, lambda op: self.adapter.remover_atribuicao(identificador_externo, op.chave_idempotencia), reconcile)
