@@ -1,1 +1,5 @@
-"""Schemas públicos; endpoints serão implementados em etapa posterior."""
+"""Adaptador HTTP oficial da esteira de acessos."""
+
+from .main import app, create_app
+
+__all__ = ["app", "create_app"]
