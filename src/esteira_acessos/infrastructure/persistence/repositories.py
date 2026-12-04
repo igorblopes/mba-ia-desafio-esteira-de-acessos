@@ -8,8 +8,10 @@ from pydantic import TypeAdapter
 
 from ...domain.models import (
     DecisaoGestor, EventoAuditoria, OperacaoAcesso, Pedido, Pendencia,
-    PlanoAcessos, ResultadoOperacao, TentativaOperacao,
+    PendenciaAprovacao, PlanoAcessos, ResultadoOperacao, RespostaAprovacao,
+    TentativaOperacao,
 )
+from ...domain.enums import DecisaoAprovacao, EstadoAprovacao, EstadoPendencia
 from ...domain.value_objects import OperacaoId, PedidoId, PendenciaId, SessionId
 from .database import Database, iso
 from .errors import ConcurrencyConflict, PersistenceError
@@ -159,11 +161,76 @@ class PendenciaSqliteRepository:
                 raise ConcurrencyConflict("pendência mudou durante o consumo")
             return True
 
+    async def consumir_aprovacao_atomica(
+        self, pedido_id: PedidoId, resposta: RespostaAprovacao,
+    ) -> DecisaoGestor | None:
+        """Consome, registra a resposta e grava a decisão numa única transação."""
+        if resposta.pendencia_id is None:
+            return None
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                """SELECT pedido_id, payload_json FROM pendencias
+                WHERE pendencia_id=? AND pedido_id=? AND tipo='aprovacao'
+                AND estado='aguardando_resposta'""",
+                (resposta.pendencia_id, pedido_id),
+            ).fetchone()
+            if row is None:
+                return None
+            pending = _PENDENCIA_ADAPTER.validate_json(row["payload_json"])
+            if not isinstance(pending, PendenciaAprovacao):
+                return None
+            received = resposta.recebida_em.isoformat()
+            response_payload = resposta.model_dump_json()
+            connection.execute(
+                """INSERT INTO respostas_humanas(pendencia_id, pedido_id, payload_json, recebida_em)
+                VALUES (?, ?, ?, ?)""",
+                (resposta.pendencia_id, pedido_id, response_payload, received),
+            )
+            decision = DecisaoGestor(
+                pedido_id=pedido_id,
+                pendencia_id=pending.pendencia_id,
+                gestor_id=pending.gestor_id,
+                decisao=DecisaoAprovacao.APROVADO if resposta.aprovado else DecisaoAprovacao.RECUSADO,
+                recursos_sensiveis=tuple(resource.identidade for resource in pending.recursos_sensiveis),
+                decidida_em=resposta.recebida_em,
+                estado=(EstadoAprovacao.APROVADA if resposta.aprovado else EstadoAprovacao.RECUSADA),
+            )
+            connection.execute(
+                """INSERT INTO decisoes(pendencia_id, pedido_id, payload_json, decidida_em)
+                VALUES (?, ?, ?, ?)""",
+                (pending.pendencia_id, pedido_id, _json(decision), received),
+            )
+            updated = connection.execute(
+                """UPDATE pendencias SET estado='consumida', resposta_em=?, consumida_em=?, version=version+1
+                WHERE pendencia_id=? AND estado='aguardando_resposta'""",
+                (received, received, pending.pendencia_id),
+            ).rowcount
+            if updated != 1:
+                raise ConcurrencyConflict("pendência mudou durante o consumo")
+            return decision
+
     async def resposta_registrada(self, pendencia_id: PendenciaId) -> bool:
         with self.database.connection() as connection:
             return connection.execute(
                 "SELECT 1 FROM respostas_humanas WHERE pendencia_id = ?", (pendencia_id,)
             ).fetchone() is not None
+
+    async def associar_interrupcao(self, pendencia_id: PendenciaId, interrupt_id: str) -> bool:
+        """Registra a referência ADK depois que RequestInput emite o evento."""
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT payload_json FROM pendencias WHERE pendencia_id=? AND estado='aguardando_resposta'",
+                (pendencia_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            pending = _PENDENCIA_ADAPTER.validate_json(row["payload_json"])
+            updated_pending = pending.model_copy(update={"adk_interrupt_id": interrupt_id})
+            connection.execute(
+                "UPDATE pendencias SET payload_json=?, version=version+1 WHERE pendencia_id=? AND estado='aguardando_resposta'",
+                (_json(updated_pending), pendencia_id),
+            )
+            return True
 
 
 class PlanoSqliteRepository:

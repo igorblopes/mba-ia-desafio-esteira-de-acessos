@@ -71,6 +71,12 @@ class DecisaoAprovacao(StrEnum):
     RECUSADO = "recusado"
 
 
+class EstadoAprovacao(StrEnum):
+    PENDENTE = "pendente"
+    APROVADA = "aprovada"
+    RECUSADA = "recusada"
+
+
 class EstadoTentativa(StrEnum):
     INICIADA = "iniciada"
     CONCLUIDA = "concluida"

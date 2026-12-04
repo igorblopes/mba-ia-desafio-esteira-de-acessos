@@ -1,0 +1,19 @@
+{
+  "status": "VALIDADO_COMPONENTES_PERSISTENTES",
+  "approval_service": {
+    "pending_reused": true,
+    "decision_persisted_before_return": true,
+    "strict_boolean_rejected": true,
+    "replay_rejected": true,
+    "sensitive_scope_preserved": true
+  },
+  "request_input_node": {
+    "name": "solicitar_aprovacao",
+    "response_schema": "aprovado: BOOLEAN",
+    "persist_before_emit": true
+  },
+  "mcp_manager": "evidencia herdada do Passo 9: Plataforma -> Sofia Arantes",
+  "full_runner_resume": "PENDENTE_PASSO_17",
+  "http_api": "PENDENTE_PASSOS_20_21",
+  "credentials_recorded": false
+}

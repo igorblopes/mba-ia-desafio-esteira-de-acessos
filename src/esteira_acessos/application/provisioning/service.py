@@ -21,11 +21,13 @@ CONFIRMED = frozenset({ResultadoSemantico.CRIADO, ResultadoSemantico.JA_EXISTENT
 class DeterministicProvisioningService:
     """Executa somente recursos do plano e sempre através das estratégias resilientes."""
 
-    def __init__(self, strategies: Mapping[SistemaExterna, object] | None = None):
+    def __init__(self, strategies: Mapping[SistemaExterno, object] | None = None, decision_repository=None):
         self.strategies = strategies or {}
+        self.decision_repository = decision_repository
 
-    async def provisionar(self, entrada: ProvisioningInput, sistema: SistemaExterna) -> ProvisioningSystemResult:
+    async def provisionar(self, entrada: ProvisioningInput, sistema: SistemaExterno) -> ProvisioningSystemResult:
         self._validar_barreira(entrada)
+        await self._validar_decisao_persistida(entrada)
         considerados = tuple(r for r in entrada.plano.todos if r.sistema == sistema)
         elegiveis: list[RecursoAcesso] = []
         adiados: list[RecursoAcesso] = []
@@ -92,6 +94,15 @@ class DeterministicProvisioningService:
         for recurso in entrada.plano.todos:
             if recurso.colaborador_id != entrada.pedido.colaborador.id:
                 raise ExecutionBarrierError("recurso pertence a outro colaborador")
+
+    async def _validar_decisao_persistida(self, entrada: ProvisioningInput) -> None:
+        if not entrada.plano.sensiveis or entrada.decisao_aprovacao is None:
+            return
+        if self.decision_repository is None:
+            return
+        persisted = await self.decision_repository.obter(entrada.decisao_aprovacao.pendencia_id)
+        if persisted is None or persisted.model_dump() != entrada.decisao_aprovacao.model_dump():
+            raise ExecutionBarrierError("decisão sensível não está persistida ou diverge do registro")
 
     @staticmethod
     async def _execute(strategy, sistema, operation, entrada, recurso):

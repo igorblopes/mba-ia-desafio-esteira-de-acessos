@@ -3,10 +3,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from .enums import (
-    DecisaoAprovacao, EstadoOperacao, EstadoPendencia, EstadoPedido,
+    DecisaoAprovacao, EstadoAprovacao, EstadoOperacao, EstadoPendencia, EstadoPedido,
     EstadoTentativa, EtapaAuditoria, ResultadoConsulta, ResultadoSemantico,
     SistemaExterno, SituacaoPublica, TipoOperacao, TipoPendencia, TipoPedido,
     ResultadoValidacao, TipoProblemaValidacao,
@@ -252,6 +252,7 @@ class PendenciaBase(ModeloDominio):
     criada_em: datetime
     estado: EstadoPendencia = EstadoPendencia.AGUARDANDO_RESPOSTA
     adk_interrupt_id: str | None = None
+    adk_session_id: str | None = None
 
     def consumir(self) -> None:
         if self.estado == EstadoPendencia.CONSUMIDA:
@@ -289,7 +290,7 @@ class RespostaInformacao(ModeloDominio):
 
 class RespostaAprovacao(ModeloDominio):
     pendencia_id: PendenciaId
-    aprovado: bool
+    aprovado: StrictBool
     recebida_em: datetime
 
 
@@ -300,6 +301,7 @@ class DecisaoGestor(ModeloDominio):
     decisao: DecisaoAprovacao
     recursos_sensiveis: tuple[IdentidadeAcesso, ...]
     decidida_em: datetime
+    estado: EstadoAprovacao = EstadoAprovacao.PENDENTE
 
 
 class ResultadosPedido(ModeloDominio):

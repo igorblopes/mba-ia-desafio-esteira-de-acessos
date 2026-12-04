@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..domain.enums import SistemaExterno, SituacaoPublica, TipoPedido
 
@@ -66,7 +66,7 @@ class RespostaInformacaoRequest(BaseModel):
 class RespostaAprovacaoRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     pendencia_id: str
-    resposta: dict[Literal["aprovado"], bool]
+    resposta: dict[Literal["aprovado"], StrictBool]
 
 
 class AuditoriaPublica(BaseModel):
