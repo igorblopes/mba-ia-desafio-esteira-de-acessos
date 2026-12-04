@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from google.adk.workflow import FunctionNode, JoinNode, START, Workflow
 
-from ..application.offboarding import OffboardingInput, OffboardingService, RevocationSystemResult
+from ..application.offboarding import (
+    OffboardingInput, OffboardingService, OffboardingWorkflowResult,
+    RevocationSystemResult,
+)
 from ..domain.enums import SistemaExterno
 
 
@@ -27,17 +30,43 @@ def create_offboarding_workflow(service: OffboardingService) -> Workflow:
         service._validar_alvo(node_input.pedido)
         return node_input
 
-    async def consolidar(node_input: dict) -> dict:
+    async def consolidar(node_input: dict) -> OffboardingWorkflowResult:
         parsed = {
             name: RevocationSystemResult.model_validate(value)
             for name, value in node_input.items()
         }
-        return {
-            "pedido_id": next(iter(parsed.values())).pedido_id,
-            "sistemas": {item.sistema.value: item.status.value for item in parsed.values()},
-            "residuais": [resource.model_dump() for item in parsed.values() for resource in item.residuais],
-            "completo": all(item.status.value in {"concluido", "sem_acesso"} and not item.residuais for item in parsed.values()),
-        }
+        ordered = tuple(parsed[name] for name in branches)
+        expected = tuple(SistemaExterno)
+        resolved = tuple(item.sistema for item in ordered)
+        discovered = tuple(resource for item in ordered for resource in item.descobertos)
+        revoked = tuple(
+            result for item in ordered for result in item.resultados
+        )
+        residuals = tuple(resource for item in ordered for resource in item.residuais)
+        failures = tuple(
+            message
+            for item in ordered
+            for message in (
+                ([item.falha_descoberta] if item.falha_descoberta else [])
+                + [result.motivo or "revogação não confirmada"
+                   for result in item.resultados if not result.confirmado_ausente]
+            )
+        )
+        complete = (
+            len(resolved) == len(expected)
+            and not residuals
+            and not failures
+        )
+        return OffboardingWorkflowResult(
+            pedido_id=ordered[0].pedido_id,
+            sistemas_esperados=expected,
+            sistemas_resolvidos=resolved,
+            acessos_descobertos=discovered,
+            acessos_revogados=revoked,
+            acessos_residuais=residuals,
+            falhas=failures,
+            completo=complete,
+        )
 
     preparation = FunctionNode(func=preparar, name="preparar_desligamento")
     branches = create_offboarding_nodes(service)

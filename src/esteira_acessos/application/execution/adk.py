@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -20,6 +21,9 @@ from ...infrastructure.persistence.repositories import (
 from ...workflows.main_graph import MainWorkflowInput
 from ...infrastructure.adk import AuditPlugin
 from .durable import DurableExecutionService, ExecutionCorrelationError
+
+
+logger = logging.getLogger(__name__)
 
 
 class ADKExecutionError(RuntimeError):
@@ -165,6 +169,7 @@ class ADKWorkflowExecution:
 
     async def _run(self, *, session_id: str, new_message: types.Content) -> ExecutionObservation:
         events: list[Event] = []
+        logger.debug("Iniciando Runner ADK para sessão %s", session_id)
         try:
             async for event in self._runner().run_async(
                 user_id=self.settings.user_id,
@@ -174,6 +179,7 @@ class ADKWorkflowExecution:
                 events.append(event)
         except Exception as exc:
             raise ADKExecutionError("falha durante a execução do workflow ADK") from exc
+        logger.debug("Runner ADK finalizado para sessão %s com %s eventos", session_id, len(events))
         interrupt_id = next(
             (identifier for event in events for identifier in (event.long_running_tool_ids or ())),
             None,

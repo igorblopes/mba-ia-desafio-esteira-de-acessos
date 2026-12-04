@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from ..application.audit import AuditService
+from ..application.default_workflow import build_default_workflow_executor
 from ..application.http_workflow import HttpWorkflowService
 from ..infrastructure.persistence.database import Database, DatabaseSettings
 from ..infrastructure.persistence.repositories import (
     AuditoriaSqliteRepository, PedidoSqliteRepository, PendenciaSqliteRepository,
 )
 from .routes import router
+
+load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 
 
 def create_app(
@@ -24,12 +29,14 @@ def create_app(
             database.initialize()
             app.state.database = database
             audit_repository = AuditoriaSqliteRepository(database)
+            audit = AuditService(audit_repository)
+            executor = workflow_executor or build_default_workflow_executor(database, audit)
             app.state.workflow_service = HttpWorkflowService(
                 PedidoSqliteRepository(database),
                 PendenciaSqliteRepository(database),
                 audit_repository,
-                executor=workflow_executor,
-                audit=AuditService(audit_repository),
+                executor=executor,
+                audit=audit,
             )
         else:
             app.state.workflow_service = workflow_service

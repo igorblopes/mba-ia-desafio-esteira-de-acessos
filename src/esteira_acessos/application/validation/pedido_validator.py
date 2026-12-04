@@ -26,6 +26,18 @@ def normalizar(valor: str) -> str:
     return re.sub(r"[\s_-]+", "-", sem_acento)
 
 
+def normalizar_cargo(valor: str) -> str:
+    """Ignora flexão de gênero ao comparar cargo falado com o catálogo MCP."""
+    tokens = normalizar(valor).split("-")
+    return "-".join(token[:-1] if token.endswith(("a", "o")) else token for token in tokens)
+
+
+def normalizar_nivel(valor: str) -> str:
+    """Aceita flexões comuns (pleno/plena) sem relaxar a validação do catálogo."""
+    nivel = normalizar(valor)
+    return nivel[:-1] if nivel.endswith(("a", "o")) else nivel
+
+
 def _texto(valor: str | None) -> str | None:
     if valor is None:
         return None
@@ -111,8 +123,12 @@ class PedidoValidator:
             catalogo = await self.diretorio.listar_cargos()
         cargo = None
         if pedido.cargo and catalogo:
-            matches = tuple(c for c in catalogo.cargos if normalizar(c.id) == normalizar(pedido.cargo)
-                            or normalizar(c.nome) == normalizar(pedido.cargo))
+            requested_cargo = normalizar_cargo(pedido.cargo)
+            matches = tuple(
+                c for c in catalogo.cargos
+                if normalizar_cargo(c.id) == requested_cargo
+                or normalizar_cargo(c.nome) == requested_cargo
+            )
             if len(matches) > 1:
                 problemas.append(self._problema("cargo", TipoProblemaValidacao.INFORMACAO_AMBIGUA,
                     "O cargo informado corresponde a mais de uma opção.", pedido.cargo))
@@ -125,7 +141,10 @@ class PedidoValidator:
                 confirmados["cargo"] = cargo.id
 
         if pedido.nivel and catalogo:
-            matches = tuple(level for level in catalogo.niveis if normalizar(level) == normalizar(pedido.nivel))
+            matches = tuple(
+                level for level in catalogo.niveis
+                if normalizar_nivel(level) == normalizar_nivel(pedido.nivel)
+            )
             if len(matches) != 1:
                 kind = (TipoProblemaValidacao.INFORMACAO_AMBIGUA if len(matches) > 1
                         else TipoProblemaValidacao.ENTIDADE_INEXISTENTE)

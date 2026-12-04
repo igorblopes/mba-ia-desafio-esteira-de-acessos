@@ -30,11 +30,13 @@ TRANSICOES: Final[dict[EstadoPedido, frozenset[EstadoPedido]]] = {
 def transicionar(pedido: Pedido, destino: EstadoPedido) -> Pedido:
     if destino not in TRANSICOES[pedido.estado]:
         raise TransicaoInvalida(f"{pedido.estado} -> {destino} não é permitida")
-    if destino in {EstadoPedido.PROVISIONANDO, EstadoPedido.REVOGANDO}:
+    if destino == EstadoPedido.PROVISIONANDO:
         pedido.validar_para_execucao()
     if destino == EstadoPedido.REVOGANDO:
         if pedido.pedido_validado is None or pedido.pedido_validado.tipo != TipoPedido.DESLIGAMENTO:
             raise TransicaoInvalida("somente desligamento pode iniciar revogação")
+        if not pedido.pedido_validado.colaborador.id or not pedido.pedido_validado.colaborador.email:
+            raise TransicaoInvalida("desligamento exige identidade canônica")
     if destino == EstadoPedido.AGUARDANDO_APROVACAO:
         if not pedido.plano_acessos or not pedido.plano_acessos.sensiveis:
             raise TransicaoInvalida("aprovação sem recursos sensíveis")

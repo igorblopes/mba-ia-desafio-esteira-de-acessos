@@ -1,196 +1,96 @@
 # Acesso na medida: a esteira de acessos da Nimbus
 
-Solução em Python para transformar pedidos do RH em workflows duráveis de admissão e desligamento.
-
-> O modelo interpreta. A política decide. O código executa e protege as garantias.
-
-## Visão geral
-
-O RH envia texto livre. O agente extrai somente a intenção e os dados do pedido. A validação confirma entidades pelo diretório MCP. Na admissão, o motor determinístico aplica a política, identifica acessos sensíveis e provisiona e-mail, GitHub, chat e nuvem. Na espera por aprovação, o Google ADK suspende o workflow com RequestInput e persiste o contexto. No desligamento, o sistema descobre os acessos efetivos e revoga cada recurso, inclusive atribuições físicas da nuvem.
-
-O modelo interpreta; não define permissões, não aprova acessos, não escolhe gestores e não executa efeitos externos.
+Este repositório implementa uma API em Python com Google ADK para interpretar solicitações de admissão e desligamento. O modelo extrai os fatos em português; validação, política, autorização, persistência e execução dos efeitos ficam sob controle do código.
 
 ## Arquitetura
 
-~~~mermaid
-flowchart LR
-  RH[RH] --> API[FastAPI]
-  API --> SVC[HttpWorkflowService]
-  SVC --> ADK[ADKWorkflowExecution]
-  ADK --> APP[App + Runner]
-  APP --> GRAPH[Grafo principal]
-  GRAPH --> AGENT[Agente Gemini]
-  GRAPH --> MCP[Diretório MCP]
-  GRAPH --> POLICY[PolicyEngine]
-  GRAPH --> EXT[E-mail, GitHub, Chat, Nuvem]
-  ADK --> SESS[SQLite SessionService]
-  SVC --> DB[SQLite de negócio]
-  ADK --> AUDIT[AuditService + AuditPlugin]
-~~~
-
-Componentes reais:
-
-| Componente | Responsabilidade | Localização |
-|---|---|---|
-| API | Rotas e schemas | src/esteira_acessos/api |
-| Agente | Interpretação estruturada | src/esteira_acessos/agents |
-| Validação | MCP, entidades e pendências | src/esteira_acessos/application/validation |
-| Política | União, deduplicação e sensibilidade | src/esteira_acessos/domain/policy_engine.py |
-| Grafo | Entrada, interpretação, validação e roteamento | src/esteira_acessos/workflows/main_graph.py |
-| Admissão | Ramos de provisionamento e junção | src/esteira_acessos/workflows/provisioning_graph.py |
-| Aprovação | Pendência e RequestInput | src/esteira_acessos/application/approval |
-| Desligamento | Descoberta e revogação | src/esteira_acessos/application/offboarding |
-| Resiliência | Retry, backoff e reconciliação | src/esteira_acessos/application/resilience |
-| Persistência | SQLite, sessões e auditoria | src/esteira_acessos/infrastructure/persistence |
-
-### Grafo real do ADK
+A API FastAPI usa `HttpWorkflowService` e, por padrão, compõe `ADKWorkflowExecution` em `application/default_workflow.py`. A execução passa pelo `App` e pelo `Runner` do ADK, com sessão SQLite durável e `AuditPlugin`.
 
 ~~~mermaid
 flowchart TD
-  START --> RECEBER[receber_pedido]
-  RECEBER --> INTERPRETAR[interpretar_pedido]
-  INTERPRETAR --> VALIDAR[validar_pedido]
-  VALIDAR --> ROTEAR[rotear_pedido]
-  ROTEAR -->|admissao| ADM[executar_admissao]
-  ROTEAR -->|desligamento| DESL[executar_desligamento]
-  ROTEAR -->|pendência| CLAR[solicitar_esclarecimento + RequestInput]
-  ROTEAR -->|falha| FAIL[registrar_falha]
-  ADM --> CONS[consolidar_resultado]
-  DESL --> CONS
-  CLAR --> CONS
-  FAIL --> CONS
+  RH[RH] --> API[FastAPI]
+  API --> HTTP[HttpWorkflowService]
+  HTTP --> EXEC[ADKWorkflowExecution]
+  EXEC --> APP[ADK App + Runner]
+  APP --> G[Workflow principal]
+  G --> I[Agente Gemini: interpretação estruturada]
+  G --> V[Validação determinística + MCP]
+  G --> A[Admissão]
+  G --> D[Desligamento]
+  A --> P[4 ramos paralelos + JoinNode]
+  A --> H[RequestInput do gestor]
+  D --> R[4 ramos de revogação + JoinNode]
+  EXEC --> S[SqliteSessionService]
+  HTTP --> DB[(SQLite de negócio e auditoria)]
 ~~~
 
-O grafo está em workflows/main_graph.py. A admissão usa provisioning_graph.py, com quatro FunctionNode e JoinNode. O desligamento usa OffboardingService, que consulta todos os times/canais do catálogo, remove por identidade e confirma ausência.
+O workflow de `workflows/main_graph.py` tem estes nós:
 
-### Agente e MCP
+| Nó | Função |
+|---|---|
+| `receber_pedido` | Valida a entrada estruturada da execução. |
+| `interpretar_pedido` | Usa o agente Gemini e o output schema para extrair tipo, pessoa, time, cargo e nível; o modelo não escolhe permissões. |
+| `validar_pedido` | Confirma os dados e entidades pelo servidor MCP e impede efeitos quando há pendências ou valores inválidos. |
+| `rotear_pedido` | Escolhe admissão, desligamento, esclarecimento ou falha conforme o resultado determinístico. |
+| `executar_admissao` | Aplica a política, cria os acessos comuns, solicita decisão para os sensíveis e retoma a fase autorizada. |
+| `executar_desligamento` | Descobre e revoga os acessos efetivos da pessoa nos quatro sistemas. |
+| `solicitar_esclarecimento` | Pausa com `RequestInput`; a resposta atualiza apenas o campo solicitado e passa novamente pela validação MCP. |
+| `registrar_falha` | Registra a falha técnica sem provisionar. |
+| `consolidar_resultado` | Produz a saída do pedido. |
 
-AgentSettings configura Gemini, output schema, temperatura e timeout. A saída é rejeitada quando vazia, inválida ou incompatível com o domínio. O diretório em http://localhost:8765/mcp expõe listar_times, consultar_time, listar_cargos e consultar_colaborador. A aplicação não lê diretamente dados/diretorio.json.
-
-### Política e efeitos
-
-PolicyLoader valida dados/politica.json. PolicyEngine calcula:
-
-~~~text
-todos ∪ por_time ∪ por_nivel
-~~~
-
-Deduplica recursos, gera o e-mail canônico e classifica sensíveis pela interseção com o bloco sensiveis. A aprovação autoriza somente recursos já presentes no plano.
-
-Adaptadores respeitam semânticas específicas: 409 de e-mail, PUT idempotente do GitHub, Idempotency-Key no chat e reconciliação antes de repetir POST ambíguo da nuvem.
-
-### Persistência e auditoria
-
-SQLite persiste pedidos, sessões, pendências, decisões, planos, operações, tentativas, resultados e eventos. SqliteSessionService preserva contexto do ADK. AuditService grava eventos append-only; AuditPlugin observa o ciclo do Runner e sanitiza tokens.
+`agents/` contém o agente Gemini e seu schema. `infrastructure/mcp/` consulta o diretório exclusivamente pelo servidor MCP. `application/default_workflow.py` conecta os serviços existentes à API. `workflows/provisioning_graph.py` define quatro ramos de sistema e `JoinNode`; a fase sensível usa uma identidade de subworkflow própria para não reutilizar o resultado anterior do ADK. `workflows/offboarding_nodes.py` também junta quatro ramos. `infrastructure/persistence/` guarda pedidos, sessões, pendências, decisões, operações e auditoria no SQLite.
 
 ## Garantias
 
-### G1 — Quem decide acesso é a política
+As decisões abaixo são implementadas em código e não dependem do conteúdo que o Gemini produzir além dos dados extraídos e confirmados.
 
-PolicyLoader e PolicyEngine: src/esteira_acessos/application/policy.py e src/esteira_acessos/domain/policy_engine.py. Validada nos perfis do Passo 23. Limite: a API padrão ainda não compõe o executor completo.
+1. **A política determina os acessos.** `application/policy.py` carrega e valida `dados/politica.json`; `domain/policy_engine.py`, em `PolicyEngine.calcular`, combina `todos`, `por_time` e `por_nivel`, deduplica e marca sensíveis. `application/default_workflow.py`, em `executar_admissao`, passa esse plano aos nós de sistema. O agente não retorna nem altera a lista de recursos.
+2. **Nenhum acesso sensível sem o gestor.** `application/approval/service.py` confirma o gestor pelo MCP e cria a pendência com recursos sensíveis do plano. `application/default_workflow.py`, em `executar_admissao` e `retomar_admissao`, provisiona os não sensíveis antes da espera e só executa a fase sensível após decisão aprovada, persistida por `PendenciaSqliteRepository`. A recusa conclui mantendo apenas os acessos comuns. O `RequestInput` e a sessão SQLite permitem reinício da API durante a espera.
+3. **Uma operação não duplica acesso.** `application/resilience/executor.py` persiste chave idempotente, tentativas e resultado. `application/resilience/strategies.py` trata as semânticas distintas; chat reutiliza a chave e nuvem reconcilia o estado antes de repetir escrita ambígua. A confirmação consulta o estado desejado, sem criar e limpar duplicados depois.
+4. **Os quatro sistemas trabalham em paralelo.** `workflows/provisioning_graph.py` liga os quatro `FunctionNode` a um `JoinNode`; `workflows/provisioning_nodes.py` associa cada ramo ao seu sistema. A admissão só conclui após a junção e confirmação dos recursos. O workflow de desligamento também usa quatro ramos e uma junção.
+5. **O desligamento remove apenas os acessos da pessoa.** `application/offboarding/service.py` consulta os acessos efetivos, identifica a pessoa pelo e-mail e revoga cada recurso; para atribuições da nuvem usa o identificador físico. Em seguida consulta novamente e só conclui sem residuais. `workflows/offboarding_nodes.py` espera os quatro resultados antes de concluir.
 
-### G2 — Nada sensível sem o gestor
-
-ApprovalService resolve o gestor via MCP, persiste PendenciaAprovacao e approval_nodes.py emite RequestInput. ProvisioningService exige decisão persistida. RequestInput cross-process foi validado no Passo 24; aprovação/replay pela API oficial continuam pendentes.
-
-### G3 — Cada acesso acontece uma vez só
-
-ResilientOperationExecutor persiste operação/tentativas, limita retries e aplica backoff. Chat reutiliza a chave lógica; nuvem reconcilia após 504. Passo 25 confirmou três 503 do chat com um registro e um POST ambíguo de nuvem com uma atribuição. A homologação HTTP de Renata permanece pendente.
-
-### G4 — Os quatro sistemas em paralelo
-
-provisioning_graph.py possui quatro ramos e JoinNode; offboarding usa gather para ramos independentes. Passo 25 confirmou sobreposição real dos quatro adaptadores. O grafo principal pela API ainda não foi homologado.
-
-### G5 — Desligamento não deixa sobra
-
-OffboardingService descobre e revoga todos os recursos efetivos, inclusive IDs físicos da nuvem, e verifica ausência. Passo 26: Marcos 9/9 e Priscila 8/8, ambos sem residuais e com verificadores em código 0; Priscila foi preservada durante Marcos.
-
-As garantias não dependem do modelo: interpretação é a única responsabilidade probabilística; política, identidade, autorização, efeitos, retries, persistência, junção e conclusão são determinísticos.
+`infrastructure/adk/audit_plugin.py`, `application/audit.py` e `infrastructure/persistence/repositories.py` mantêm uma trilha por pedido com interpretação estruturada, perguntas, respostas, decisão do gestor e resultados das operações. A trilha é consultável por `GET /pedidos/{pedido_id}/trilha` e persiste ao reiniciar a API.
 
 ## Como rodar
 
-### Pré-requisitos e instalação
+**Pré-requisitos:** Python 3.12 ou superior, `uv`, uma chave do Google AI Studio e portas 8000, 8100 e 8765 disponíveis.
 
-Python 3.12+, uv, chave local do Google AI Studio e portas 8000, 8100 e 8765 livres.
+Na raiz do repositório, crie `.env` a partir do modelo e informe sua própria chave. `.env` é ignorado pelo Git; `.env.example` contém os nomes das variáveis sem credenciais.
 
-~~~text
+~~~powershell
+Copy-Item .env.example .env
+# Edite .env e preencha GOOGLE_API_KEY
 uv sync
 ~~~
 
-O projeto fixa google-adk==2.2.0 em pyproject.toml e uv.lock.
+Variáveis reconhecidas: `GOOGLE_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI`, `GEMINI_MODEL`, `GEMINI_TEMPERATURE`, `GEMINI_MAX_OUTPUT_TOKENS`, `GEMINI_TIMEOUT_SECONDS`, `NIMBUS_DIRETORIO_MCP_URL`, `NIMBUS_DIRETORIO_MCP_TIMEOUT_SECONDS`, `NIMBUS_DIRETORIO_MCP_SSE_READ_TIMEOUT_SECONDS`, `NIMBUS_SISTEMAS_BASE_URL`, `NIMBUS_DATABASE_PATH`, `NIMBUS_HTTP_CONNECT_TIMEOUT`, `NIMBUS_HTTP_READ_TIMEOUT`, `NIMBUS_HTTP_WRITE_TIMEOUT` e `NIMBUS_HTTP_POOL_TIMEOUT`. A versão do Google ADK está fixada exatamente em `2.2.0` no `pyproject.toml` e no `uv.lock`.
 
-Copie .env.example para .env e preencha a credencial local. Não versione .env. Variáveis reconhecidas incluem GOOGLE_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GEMINI_MODEL, GEMINI_TEMPERATURE, GEMINI_MAX_OUTPUT_TOKENS, GEMINI_TIMEOUT_SECONDS, NIMBUS_SISTEMAS_BASE_URL, NIMBUS_DIRETORIO_MCP_URL, NIMBUS_DATABASE_PATH e os quatro timeouts HTTP.
-
-### Serviços
+Abra três terminais na raiz e mantenha cada processo ativo:
 
 ~~~text
 uv run nimbus-sistemas
 uv run nimbus-diretorio
+uv run uvicorn esteira_acessos.api.main:app --app-dir src --host 0.0.0.0 --port 8000
 ~~~
 
-Para a API no PowerShell:
+A API fica em `http://localhost:8000`. O diretório MCP usa `http://localhost:8765/mcp`; os quatro sistemas simulados usam `http://localhost:8100`. A API carrega `.env` da raiz e persiste os dados em `var/esteira.sqlite3` por padrão. Mantenha o mesmo banco ao reiniciar a API durante uma aprovação.
 
-~~~text
-$env:PYTHONPATH="src"
-uv run uvicorn esteira_acessos.api.main:app --host 0.0.0.0 --port 8000
+Rotas do contrato:
+
+| Método e rota | Sucesso | Erros previstos |
+|---|---:|---|
+| `POST /pedidos` | 201 | 503 |
+| `GET /pedidos/{pedido_id}` | 200 | 404 |
+| `POST /pedidos/{pedido_id}/respostas` | 200 | 404, 409 |
+| `GET /pedidos/{pedido_id}/trilha` | 200 | 404 |
+
+Exemplos de corpos JSON:
+
+~~~json
+{"texto":"Admissão da Carla Mendes, engenheira de software plena no time de Risco."}
+{"pendencia_id":"pend_x","resposta":{"texto":"É do time de Dados"}}
+{"pendencia_id":"pend_y","resposta":{"aprovado":true}}
 ~~~
 
-Em shells POSIX: PYTHONPATH=src uv run uvicorn esteira_acessos.api.main:app --host 0.0.0.0 --port 8000.
-
-Verificação:
-
-~~~text
-uv run python --version
-uv run python -c "from importlib.metadata import version; print(version('google-adk'))"
-uv tree
-~~~
-
-Preserve o mesmo SQLite para reinício durante RequestInput e não execute reset entre suspensão e resposta. Encerre cada processo no terminal de origem.
-
-Nota honesta: create_app aceita workflow_executor injetado, mas a instância padrão não compõe o executor completo. Assim, a API padrão inicia as rotas, porém comandos de escrita sem executor retornam 503. Esta limitação está registrada nos Passos 23–26 e não deve ser ocultada.
-
-## Contrato da API
-
-| Método | Rota | Sucesso | Erros |
-|---|---|---|---|
-| POST | /pedidos | 201 | 503 |
-| POST | /pedidos/{pedido_id}/respostas | 200 | 404, 409, 503 |
-| GET | /pedidos/{pedido_id} | 200 | 404 |
-| GET | /pedidos/{pedido_id}/trilha | 200 | 404 |
-
-Abrir: {"texto":"Desligamento do Marcos Vieira."}
-
-Responder dados: {"pendencia_id":"pend_x","resposta":{"texto":"É do time de Dados"}}
-
-Responder aprovação: {"pendencia_id":"pend_x","resposta":{"aprovado":true}}
-
-O response model contém pedido_id, situacao, pendencia, pedido e acessos. Detalhes estão em docs/20-api e docs/contratos-api.md.
-
-## Guia de avaliação
-
-Use POST /admin/reset somente no início de cenário isolado e POST /admin/falhas somente para preparar falhas. Os endpoints administrativos não fazem parte da lógica operacional.
-
-~~~text
-uv run nimbus-verificar --pessoa carla.mendes@nimbus.dev --time risco --cargo engenheiro-de-software --nivel pleno
-uv run nimbus-verificar --pessoa beatriz.nunes@nimbus.dev --time plataforma --cargo engenheiro-de-software --nivel senior --sem-sensiveis
-uv run nimbus-verificar --pessoa marcos.vieira@nimbus.dev --desligado
-~~~
-
-Evidências: docs/23-validacao-funcional, docs/24-validacao-aprovacao-retomada, docs/25-validacao-adversarial e docs/26-validacao-desligamento-hardening. A homologação em clone limpo é o Passo 28.
-
-## Decisões, limitações e estrutura
-
-LLM limitado à interpretação; MCP como fronteira do diretório; SQLite como persistência proporcional ao escopo; estratégias específicas por sistema; auditoria append-only. Não há autenticação real, alta disponibilidade, concorrência irrestrita ou recuperação universal durante escritas externas.
-
-~~~text
-src/esteira_acessos/  solução
-dados/                 política e diretório externos
-nimbus/                simuladores e verificador externos
-experimentos/          provas reproduzíveis
-docs/                  decisões, validações e evidências
-testes/                suíte existente
-~~~
-
-Documentação complementar: docs/README.md, docs/arquitetura.md, docs/garantias.md, docs/contratos-api.md, docs/guia-avaliacao.md, docs/operacao-e-persistencia.md, docs/decisoes-arquiteturais.md, docs/limitacoes-e-riscos.md, docs/evidencias-de-validacao.md, docs/matriz-de-rastreabilidade.md e docs/27-documentacao-final.
-
-Esta é uma versão candidata à homologação, não uma homologação em clone limpo nem uma publicação definitiva.
+As respostas de pedido contêm `pedido_id`, `situacao`, `pendencia`, `pedido` e `acessos`. Uma resposta repetida ou incompatível com a pendência retorna 409. Para conferir uma admissão, use `uv run nimbus-verificar` com a pessoa, time, cargo e nível do cenário.

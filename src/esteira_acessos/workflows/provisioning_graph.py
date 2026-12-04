@@ -9,7 +9,11 @@ from ..application.provisioning import (
 from .provisioning_nodes import create_provisioning_nodes
 
 
-def create_parallel_provisioning_workflow(service: DeterministicProvisioningService) -> Workflow:
+def create_parallel_provisioning_workflow(
+    service: DeterministicProvisioningService,
+    *,
+    name: str = "grafo_provisionamento_paralelo",
+) -> Workflow:
     """Grafo real ADK: preparação → quatro ramos → JoinNode → consolidação."""
 
     async def preparar(node_input: ProvisioningInput) -> ProvisioningInput:
@@ -28,7 +32,7 @@ def create_parallel_provisioning_workflow(service: DeterministicProvisioningServ
     consolidation = FunctionNode(func=consolidar, name="consolidar_provisionamento")
     branch_nodes = tuple(branches.values())
     return Workflow(
-        name="grafo_provisionamento_paralelo",
+        name=name,
         edges=[
             (START, preparation),
             (preparation, branch_nodes),

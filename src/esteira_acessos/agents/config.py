@@ -12,7 +12,7 @@ class AgentConfigurationError(RuntimeError):
 class AgentSettings:
     model: str = "gemini-3.8-flash"
     temperature: float = 0.0
-    max_output_tokens: int = 256
+    max_output_tokens: int = 512
     timeout_seconds: float = 30.0
     app_name: str = "nimbus_interpretacao"
     google_genai_use_vertexai: bool = False
@@ -24,7 +24,7 @@ class AgentSettings:
             raise AgentConfigurationError("GEMINI_MODEL não pode ser vazio")
         try:
             temperature = float(os.getenv("GEMINI_TEMPERATURE", "0"))
-            max_tokens = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "256"))
+            max_tokens = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "512"))
             timeout = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "30"))
         except ValueError as exc:
             raise AgentConfigurationError("configuração Gemini numérica inválida") from exc

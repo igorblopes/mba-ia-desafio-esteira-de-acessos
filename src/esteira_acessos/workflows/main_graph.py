@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from google.adk.events import Event, EventActions, RequestInput
+from google.adk.agents.context import Context
 from google.adk.workflow import DEFAULT_ROUTE, FunctionNode, START, Workflow
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -53,6 +54,14 @@ class MainWorkflowDependencies:
     run_admission: Callable[[MainValidationContext], Awaitable[Any]] | None = None
     run_offboarding: Callable[[MainValidationContext], Awaitable[Any]] | None = None
     create_clarification: Callable[[MainValidationContext, str], Awaitable[None]] | None = None
+    resume_admission: Callable[[MainValidationContext, dict[str, Any]], Awaitable[Any]] | None = None
+    resume_clarification: Callable[[MainValidationContext, dict[str, Any]], Awaitable[Any]] | None = None
+    record_interpretation: Callable[[MainWorkflowInput, PedidoInterpretado], Awaitable[None]] | None = None
+    record_validation: Callable[[MainValidationContext], Awaitable[None]] | None = None
+    record_failure: Callable[[MainValidationContext], Awaitable[None]] | None = None
+    run_admission_with_context: Callable[[MainValidationContext, Context], Awaitable[Any]] | None = None
+    resume_admission_with_context: Callable[[MainValidationContext, dict[str, Any], Context], Awaitable[Any]] | None = None
+    run_offboarding_with_context: Callable[[MainValidationContext, Context], Awaitable[Any]] | None = None
 
 
 def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
@@ -80,6 +89,8 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
             user_id=node_input.user_id,
             session_id=node_input.session_id,
         ))
+        if dependencies.record_interpretation is not None:
+            await dependencies.record_interpretation(node_input, interpreted.pedido)
         return MainInterpretationContext(entrada=node_input, pedido=interpreted.pedido)
 
     async def validar_pedido(node_input: MainInterpretationContext) -> MainValidationContext:
@@ -91,9 +102,12 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
         except TypeError:
             # Mantém compatibilidade com validadores injetados legados do domínio.
             result = await dependencies.validator.validar(node_input.pedido)
-        return MainValidationContext(
+        context = MainValidationContext(
             entrada=node_input.entrada, pedido=node_input.pedido, validacao=result,
         )
+        if dependencies.record_validation is not None:
+            await dependencies.record_validation(context)
+        return context
 
     async def rotear_pedido(node_input: MainValidationContext) -> Event:
         validation = node_input.validacao
@@ -113,26 +127,42 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
             output=node_input.model_dump(mode="json"),
         )
 
-    async def executar_admissao(node_input: dict) -> MainExecutionResult:
+    async def executar_admissao(node_input: dict, ctx: Context) -> Any:
         context = MainValidationContext.model_validate(node_input)
         if context.validacao.pedido_validado is None or context.validacao.pedido_validado.tipo != TipoPedido.ADMISSAO:
             return _invalid_route(context)
-        if dependencies.run_admission is None:
+        if dependencies.run_admission is None and dependencies.run_admission_with_context is None:
             return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="falhou", tipo=TipoPedido.ADMISSAO, resultado="subworkflow de admissão não configurado")
-        outcome = await dependencies.run_admission(context)
+        if ctx.resume_inputs and dependencies.resume_admission_with_context is not None:
+            outcome = await dependencies.resume_admission_with_context(context, ctx.resume_inputs, ctx)
+        elif ctx.resume_inputs and dependencies.resume_admission is not None:
+            outcome = await dependencies.resume_admission(context, ctx.resume_inputs)
+        elif dependencies.run_admission_with_context is not None:
+            outcome = await dependencies.run_admission_with_context(context, ctx)
+        else:
+            outcome = await dependencies.run_admission(context)
+        if isinstance(outcome, RequestInput):
+            return outcome
+        if isinstance(outcome, MainExecutionResult):
+            return outcome
         return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="executado", tipo=TipoPedido.ADMISSAO, resultado=outcome, efeitos_iniciados=True)
 
-    async def executar_desligamento(node_input: dict) -> MainExecutionResult:
+    async def executar_desligamento(node_input: dict, ctx: Context) -> MainExecutionResult:
         context = MainValidationContext.model_validate(node_input)
         if context.validacao.pedido_validado is None or context.validacao.pedido_validado.tipo != TipoPedido.DESLIGAMENTO:
             return _invalid_route(context)
-        if dependencies.run_offboarding is None:
+        if dependencies.run_offboarding is None and dependencies.run_offboarding_with_context is None:
             return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="falhou", tipo=TipoPedido.DESLIGAMENTO, resultado="subworkflow de desligamento não configurado")
-        outcome = await dependencies.run_offboarding(context)
+        if dependencies.run_offboarding_with_context is not None:
+            outcome = await dependencies.run_offboarding_with_context(context, ctx)
+        else:
+            outcome = await dependencies.run_offboarding(context)
         return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="executado", tipo=TipoPedido.DESLIGAMENTO, resultado=outcome, efeitos_iniciados=True)
 
-    async def solicitar_esclarecimento(node_input: dict) -> RequestInput:
+    async def solicitar_esclarecimento(node_input: dict, ctx: Context) -> Any:
         context = MainValidationContext.model_validate(node_input)
+        if ctx.resume_inputs and dependencies.resume_clarification is not None:
+            return await dependencies.resume_clarification(context, ctx.resume_inputs)
         message = construir_pergunta(context.validacao.problemas, context.pedido.pessoa)
         if dependencies.create_clarification is not None:
             await dependencies.create_clarification(context, message)
@@ -148,6 +178,8 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
 
     async def registrar_falha(node_input: dict) -> MainExecutionResult:
         context = MainValidationContext.model_validate(node_input)
+        if dependencies.record_failure is not None:
+            await dependencies.record_failure(context)
         return MainExecutionResult(
             pedido_id=context.entrada.pedido_id,
             situacao="falhou",
@@ -156,6 +188,8 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
         )
 
     async def consolidar(node_input: Any) -> Any:
+        if isinstance(node_input, MainExecutionResult):
+            return node_input.model_dump(mode="json")
         if isinstance(node_input, dict) and "pedido_id" in node_input and "situacao" in node_input:
             return node_input
         return {"situacao": "aguardando_resposta", "resultado": node_input}
@@ -164,9 +198,20 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
     interpret = FunctionNode(func=interpretar_pedido, name="interpretar_pedido")
     validate = FunctionNode(func=validar_pedido, name="validar_pedido")
     route = FunctionNode(func=rotear_pedido, name="rotear_pedido")
-    admission = FunctionNode(func=executar_admissao, name="executar_admissao")
-    offboarding = FunctionNode(func=executar_desligamento, name="executar_desligamento")
-    clarification = FunctionNode(func=solicitar_esclarecimento, name="solicitar_esclarecimento")
+    admission = FunctionNode(
+        func=executar_admissao, name="executar_admissao",
+        rerun_on_resume=(dependencies.resume_admission is not None
+                         or dependencies.resume_admission_with_context is not None),
+    )
+    offboarding = FunctionNode(
+        func=executar_desligamento,
+        name="executar_desligamento",
+        rerun_on_resume=dependencies.run_offboarding_with_context is not None,
+    )
+    clarification = FunctionNode(
+        func=solicitar_esclarecimento, name="solicitar_esclarecimento",
+        rerun_on_resume=dependencies.resume_clarification is not None,
+    )
     failure = FunctionNode(func=registrar_falha, name="registrar_falha")
     consolidate = FunctionNode(func=consolidar, name="consolidar_resultado")
     return Workflow(
@@ -180,7 +225,7 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
                 DEFAULT_ROUTE: failure,
             }),
             (admission, consolidate), (offboarding, consolidate),
-            (clarification, consolidate), (failure, consolidate),
+            (clarification, route), (failure, consolidate),
         ],
     )
 

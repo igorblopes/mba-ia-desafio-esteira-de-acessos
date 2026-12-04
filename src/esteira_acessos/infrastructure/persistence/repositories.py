@@ -157,6 +157,19 @@ class PendenciaSqliteRepository:
             ).fetchone()
         return _PENDENCIA_ADAPTER.validate_json(row["payload_json"]) if row else None
 
+    async def obter_por_interrupcao(self, pedido_id: PedidoId, interrupt_id: str) -> Pendencia | None:
+        """Recupera a pendência correlacionada ao interrupt, inclusive consumida."""
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                "SELECT payload_json FROM pendencias WHERE pedido_id=? ORDER BY criada_em DESC",
+                (pedido_id,),
+            ).fetchall()
+        for row in rows:
+            pending = _PENDENCIA_ADAPTER.validate_json(row["payload_json"])
+            if pending.adk_interrupt_id == interrupt_id:
+                return pending
+        return None
+
     async def salvar(self, pendencia: Pendencia) -> None:
         payload = _json(pendencia)
         with self.database.transaction() as connection:
