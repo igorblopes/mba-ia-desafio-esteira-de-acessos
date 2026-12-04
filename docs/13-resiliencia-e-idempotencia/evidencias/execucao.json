@@ -1,0 +1,8 @@
+{
+  "status": "VALIDADO_CONTRA_SIMULADOR",
+  "chat": {"falhas_503": 3, "tentativas_totais": 4, "resultado": "criado", "registros_finais": 1, "efeitos_duplicados": 0, "chave_estavel": true},
+  "nuvem": {"pre_consulta": 1, "posts_criacao": 1, "resposta": 504, "resultado": "resultado_ambiguo", "consulta_reconciliacao": 1, "identificador_recuperado": "atr-8", "atribuicoes_finais": 1},
+  "estado_simulador_restaurado": true,
+  "rotas_administrativas_usadas_somente_no_experimento": true,
+  "credenciais_registradas": false
+}
