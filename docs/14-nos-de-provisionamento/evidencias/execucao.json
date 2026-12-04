@@ -18,5 +18,13 @@
     "writes": 8,
     "simulator_reset": true
   },
+  "parallel_observed": {
+    "workflow_events": 7,
+    "write_calls": 8,
+    "first_write_start": "2026-12-04T00:47:51.512000+00:00",
+    "last_write_start": "2026-12-04T00:47:53.127000+00:00",
+    "overlap_at_start": ["github", "chat", "email", "nuvem"],
+    "systems_with_real_writes": ["email", "github", "chat", "nuvem"]
+  },
   "credentials_recorded": false
 }

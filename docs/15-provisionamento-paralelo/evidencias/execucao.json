@@ -1,0 +1,14 @@
+{
+  "status": "VALIDADO_GRAFO_ADK_E_SIMULADOR",
+  "adk_version": "2.2.0",
+  "workflow": "grafo_provisionamento_paralelo",
+  "nodes": ["preparar_provisionamento", "provisionar_email", "provisionar_github", "provisionar_chat", "provisionar_nuvem", "aguardar_ramos_provisionamento", "consolidar_provisionamento"],
+  "runner_events": 7,
+  "carla": {"email_confirmed": 1, "github_confirmed": 1, "chat_confirmed": 3, "cloud_confirmed": 3, "sensitive_deferred": 1},
+  "writes": 8,
+  "overlap": {"first_start": "2026-12-04T00:47:51.512000+00:00", "systems_started_within_ms": 3, "systems": ["github", "chat", "email", "nuvem"]},
+  "premature_completion": false,
+  "duplicates": 0,
+  "simulator_reset": true,
+  "credentials_recorded": false
+}

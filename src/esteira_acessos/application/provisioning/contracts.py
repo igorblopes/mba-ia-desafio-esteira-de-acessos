@@ -61,3 +61,20 @@ class ProvisioningSystemResult(BaseModel):
     @property
     def confirmado(self) -> tuple[ProvisioningResourceResult, ...]:
         return tuple(item for item in self.resultados if item.estado_desejado_confirmado)
+
+
+class ProvisioningWorkflowResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pedido_id: str
+    sistemas_esperados: tuple[SistemaExterno, ...]
+    sistemas_resolvidos: tuple[SistemaExterno, ...]
+    recursos_previstos: tuple[RecursoAcesso, ...]
+    recursos_confirmados: tuple[ProvisioningResourceResult, ...]
+    recursos_adiados: tuple[RecursoAcesso, ...]
+    recursos_recusados: tuple[RecursoAcesso, ...]
+    operacoes_com_falha: tuple[RecursoAcesso, ...]
+    operacoes_desconhecidas: tuple[RecursoAcesso, ...]
+    ramos_faltantes: tuple[SistemaExterno, ...] = ()
+    recursos_inesperados: tuple[RecursoAcesso, ...] = ()
+    fase_completa: bool = False
+    admissao_elegivel_para_conclusao: bool = False
