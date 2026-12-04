@@ -1,0 +1,11 @@
+{
+  "status": "VALIDADO_CONTRA_SIMULADOR",
+  "base_url": "http://localhost:8100",
+  "email": {"primeira_criacao": "criado", "repeticao": "ja_existente"},
+  "github": {"adicao": "criado", "membros_consultados": 1},
+  "chat": {"primeira_chamada": "criado", "mesma_idempotency_key": "ja_existente", "registros": 1},
+  "nuvem": {"criacao": "criado", "identificador_externo": "atr-8", "consulta": 1},
+  "nuvem_grava_e_falha": {"http": 504, "resultado": "resultado_ambiguo", "reconciliacao_encontrou": "atr-8", "novas_criacoes_automaticas": 0},
+  "estado_simulador_restaurado": true,
+  "credenciais_registradas": false
+}
