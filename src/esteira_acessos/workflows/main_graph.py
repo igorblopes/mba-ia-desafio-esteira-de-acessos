@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from google.adk.events import Event, EventActions, RequestInput
+from google.adk.workflow import DEFAULT_ROUTE, FunctionNode, START, Workflow
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..agents.schemas import InterpretationRequest
+from ..domain.enums import ResultadoValidacao, TipoPedido
+from ..domain.models import PedidoInterpretado, ResultadoValidacaoPedido
+from ..application.clarification import construir_pergunta
+from ..application.validation import PedidoValidator
+
+
+class MainWorkflowInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pedido_id: str = Field(min_length=1)
+    texto: str = Field(min_length=1)
+    user_id: str = "rh"
+    session_id: str | None = None
+
+
+class MainInterpretationContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entrada: MainWorkflowInput
+    pedido: PedidoInterpretado
+
+
+class MainValidationContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entrada: MainWorkflowInput
+    pedido: PedidoInterpretado
+    validacao: ResultadoValidacaoPedido
+
+
+class MainExecutionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pedido_id: str
+    situacao: str
+    tipo: TipoPedido | None = None
+    resultado: Any = None
+    problemas: tuple[str, ...] = ()
+    efeitos_iniciados: bool = False
+
+
+@dataclass(frozen=True)
+class MainWorkflowDependencies:
+    interpreter: Any
+    validator: PedidoValidator
+    run_admission: Callable[[MainValidationContext], Awaitable[Any]] | None = None
+    run_offboarding: Callable[[MainValidationContext], Awaitable[Any]] | None = None
+
+
+def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
+    """Ponto único de entrada ADK; subworkflows são dependências, não cópias."""
+
+    async def receber_pedido(node_input: MainWorkflowInput) -> MainWorkflowInput:
+        return node_input
+
+    async def interpretar_pedido(node_input: MainWorkflowInput) -> MainInterpretationContext:
+        interpreted = await dependencies.interpreter.interpretar(InterpretationRequest(
+            pedido_id=node_input.pedido_id,
+            texto=node_input.texto,
+            user_id=node_input.user_id,
+            session_id=node_input.session_id,
+        ))
+        return MainInterpretationContext(entrada=node_input, pedido=interpreted.pedido)
+
+    async def validar_pedido(node_input: MainInterpretationContext) -> MainValidationContext:
+        result = await dependencies.validator.validar(node_input.pedido)
+        return MainValidationContext(
+            entrada=node_input.entrada, pedido=node_input.pedido, validacao=result,
+        )
+
+    async def rotear_pedido(node_input: MainValidationContext) -> Event:
+        validation = node_input.validacao
+        if validation.resultado == ResultadoValidacao.VALIDADO:
+            assert validation.pedido_validado is not None
+            route = validation.pedido_validado.tipo.value
+        elif validation.resultado in {
+            ResultadoValidacao.AGUARDANDO_INFORMACOES,
+            ResultadoValidacao.AMBIGUO,
+            ResultadoValidacao.INVALIDO,
+        }:
+            route = "esclarecimento"
+        else:
+            route = "falha"
+        return Event(
+            actions=EventActions(route=route),
+            output=node_input.model_dump(mode="json"),
+        )
+
+    async def executar_admissao(node_input: dict) -> MainExecutionResult:
+        context = MainValidationContext.model_validate(node_input)
+        if context.validacao.pedido_validado is None or context.validacao.pedido_validado.tipo != TipoPedido.ADMISSAO:
+            return _invalid_route(context)
+        if dependencies.run_admission is None:
+            return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="falhou", tipo=TipoPedido.ADMISSAO, resultado="subworkflow de admissão não configurado")
+        outcome = await dependencies.run_admission(context)
+        return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="executado", tipo=TipoPedido.ADMISSAO, resultado=outcome, efeitos_iniciados=True)
+
+    async def executar_desligamento(node_input: dict) -> MainExecutionResult:
+        context = MainValidationContext.model_validate(node_input)
+        if context.validacao.pedido_validado is None or context.validacao.pedido_validado.tipo != TipoPedido.DESLIGAMENTO:
+            return _invalid_route(context)
+        if dependencies.run_offboarding is None:
+            return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="falhou", tipo=TipoPedido.DESLIGAMENTO, resultado="subworkflow de desligamento não configurado")
+        outcome = await dependencies.run_offboarding(context)
+        return MainExecutionResult(pedido_id=context.entrada.pedido_id, situacao="executado", tipo=TipoPedido.DESLIGAMENTO, resultado=outcome, efeitos_iniciados=True)
+
+    async def solicitar_esclarecimento(node_input: dict) -> RequestInput:
+        context = MainValidationContext.model_validate(node_input)
+        message = construir_pergunta(context.validacao.problemas, context.pedido.pessoa)
+        return RequestInput(
+            message=message,
+            responseSchema={
+                "type": "OBJECT",
+                "properties": {"texto": {"type": "STRING"}},
+                "required": ["texto"],
+                "additionalProperties": False,
+            },
+        )
+
+    async def registrar_falha(node_input: dict) -> MainExecutionResult:
+        context = MainValidationContext.model_validate(node_input)
+        return MainExecutionResult(
+            pedido_id=context.entrada.pedido_id,
+            situacao="falhou",
+            tipo=context.pedido.tipo,
+            problemas=tuple(problem.mensagem for problem in context.validacao.problemas),
+        )
+
+    async def consolidar(node_input: Any) -> Any:
+        if isinstance(node_input, dict) and "pedido_id" in node_input and "situacao" in node_input:
+            return node_input
+        return {"situacao": "aguardando_resposta", "resultado": node_input}
+
+    receive = FunctionNode(func=receber_pedido, name="receber_pedido")
+    interpret = FunctionNode(func=interpretar_pedido, name="interpretar_pedido")
+    validate = FunctionNode(func=validar_pedido, name="validar_pedido")
+    route = FunctionNode(func=rotear_pedido, name="rotear_pedido")
+    admission = FunctionNode(func=executar_admissao, name="executar_admissao")
+    offboarding = FunctionNode(func=executar_desligamento, name="executar_desligamento")
+    clarification = FunctionNode(func=solicitar_esclarecimento, name="solicitar_esclarecimento")
+    failure = FunctionNode(func=registrar_falha, name="registrar_falha")
+    consolidate = FunctionNode(func=consolidar, name="consolidar_resultado")
+    return Workflow(
+        name="grafo_principal_nimbus",
+        edges=[
+            (START, receive), (receive, interpret), (interpret, validate), (validate, route),
+            (route, {
+                TipoPedido.ADMISSAO.value: admission,
+                TipoPedido.DESLIGAMENTO.value: offboarding,
+                "esclarecimento": clarification,
+                DEFAULT_ROUTE: failure,
+            }),
+            (admission, consolidate), (offboarding, consolidate),
+            (clarification, consolidate), (failure, consolidate),
+        ],
+    )
+
+
+def _invalid_route(context: MainValidationContext) -> MainExecutionResult:
+    return MainExecutionResult(
+        pedido_id=context.entrada.pedido_id, situacao="falhou", tipo=context.pedido.tipo,
+        problemas=("roteamento incompatível com o pedido validado",),
+    )
+
+
+__all__ = [
+    "MainExecutionResult", "MainInterpretationContext", "MainValidationContext",
+    "MainWorkflowDependencies", "MainWorkflowInput", "create_main_workflow",
+]
