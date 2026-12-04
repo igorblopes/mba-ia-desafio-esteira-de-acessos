@@ -380,6 +380,24 @@ class AuditoriaSqliteRepository:
                 (evento.evento_id, evento.pedido_id, evento.sequencia, iso(evento.ocorrido_em), _json(evento)),
             )
 
+    async def registrar_novo(self, evento: EventoAuditoria) -> EventoAuditoria:
+        """Persiste um fato com sequência por pedido dentro da mesma transação."""
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT COALESCE(MAX(sequencia), -1) + 1 AS proxima FROM auditoria WHERE pedido_id = ?",
+                (evento.pedido_id,),
+            ).fetchone()
+            persisted = evento.model_copy(update={"sequencia": row["proxima"]})
+            connection.execute(
+                """INSERT INTO auditoria(evento_id, pedido_id, sequencia, ocorrido_em, payload_json)
+                VALUES (?, ?, ?, ?, ?)""",
+                (
+                    persisted.evento_id, persisted.pedido_id, persisted.sequencia,
+                    iso(persisted.ocorrido_em), _json(persisted),
+                ),
+            )
+        return persisted
+
     async def listar_por_pedido(self, pedido_id: PedidoId) -> Sequence[EventoAuditoria]:
         with self.database.connection() as connection:
             rows = connection.execute(

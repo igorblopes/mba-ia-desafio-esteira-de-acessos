@@ -8,6 +8,8 @@ from ..api.schemas import (
     AcessoPublico, AcessosPublicos, AuditoriaPublica, PendenciaPublica,
     PedidoEstadoResponse, PedidoPublico, RespostaAprovacao, RespostaTexto,
 )
+from .audit import AuditEventDraft, AuditService
+from ..domain.enums import EtapaAuditoria
 from ..domain.enums import EstadoPendencia
 from ..domain.models import (
     EventoAuditoria, Pedido, Pendencia, PendenciaAprovacao, PendenciaDadoFaltante,
@@ -100,11 +102,13 @@ class HttpWorkflowService:
         pendencias: PendenciaRepository,
         auditoria: AuditoriaRepository,
         executor: WorkflowExecutionPort | None = None,
+        audit: AuditService | None = None,
     ):
         self.pedidos = pedidos
         self.pendencias = pendencias
         self.auditoria = auditoria
         self.executor = executor
+        self.audit = audit
 
     async def abrir_pedido(self, texto: str) -> PedidoEstadoResponse:
         if self.executor is None:
@@ -115,7 +119,16 @@ class HttpWorkflowService:
             criado_em=now, atualizado_em=now,
         )
         await self.pedidos.salvar(pedido)
-        return map_pedido(await self.executor.abrir(pedido))
+        result = await self.executor.abrir(pedido)
+        if result.pendencia is not None:
+            await self._audit(
+                result.pedido_id,
+                "aprovacao_solicitada" if result.pendencia.__class__.__name__ == "PendenciaAprovacao" else "esclarecimento_solicitado",
+                EtapaAuditoria.APROVACAO if result.pendencia.__class__.__name__ == "PendenciaAprovacao" else EtapaAuditoria.PENDENCIA,
+                {"pendencia_id": result.pendencia.pendencia_id, "mensagem": result.pendencia.mensagem},
+                pendencia_id=result.pendencia.pendencia_id,
+            )
+        return map_pedido(result)
 
     async def responder_pendencia(
         self, pedido_id: str, pendencia_id: str, resposta: RespostaTexto | RespostaAprovacao,
@@ -125,11 +138,19 @@ class HttpWorkflowService:
             raise PedidoNaoEncontrado(pedido_id)
         pendencia = await self.pendencias.obter_ativa(pedido_id)
         if pendencia is None or pendencia.pendencia_id != pendencia_id:
+            await self._audit(
+                pedido_id, "resposta_repetida_rejeitada", EtapaAuditoria.PENDENCIA,
+                {"pendencia_id": pendencia_id}, pendencia_id=pendencia_id,
+            )
             raise PendenciaConflito("pendência inexistente, consumida ou pertencente a outro pedido")
         if self.executor is None:
             raise ExecucaoNaoConfigurada("executor do workflow ainda não foi configurado")
 
         now = datetime.now(timezone.utc)
+        await self._audit(
+            pedido_id, "resposta_rh_recebida", EtapaAuditoria.PENDENCIA,
+            resposta.model_dump(mode="json"), pendencia_id=pendencia_id,
+        )
         if isinstance(pendencia, PendenciaDadoFaltante):
             if not isinstance(resposta, RespostaTexto):
                 raise PendenciaConflito("pendência de dados exige resposta textual")
@@ -150,7 +171,17 @@ class HttpWorkflowService:
         else:
             raise PendenciaConflito("tipo de pendência incompatível")
 
-        return map_pedido(await self.executor.responder(pedido, pendencia, domain_response))
+        await self._audit(
+            pedido_id, "pendencia_consumida", EtapaAuditoria.PENDENCIA,
+            {"pendencia_id": pendencia_id}, pendencia_id=pendencia_id,
+        )
+        result = await self.executor.responder(pedido, pendencia, domain_response)
+        if isinstance(resposta, RespostaAprovacao):
+            await self._audit(
+                pedido_id, "decisao_gestor_registrada", EtapaAuditoria.APROVACAO,
+                {"aprovado": resposta.aprovado}, pendencia_id=pendencia_id,
+            )
+        return map_pedido(result)
 
     async def consultar_pedido(self, pedido_id: str) -> PedidoEstadoResponse:
         pedido = await self.pedidos.obter(pedido_id)
@@ -162,6 +193,17 @@ class HttpWorkflowService:
         if await self.pedidos.obter(pedido_id) is None:
             raise PedidoNaoEncontrado(pedido_id)
         return map_trilha(await self.auditoria.listar_por_pedido(pedido_id))
+
+    async def _audit(self, pedido_id: str, event_type: str, etapa: EtapaAuditoria, detail: object, **kwargs) -> None:
+        if self.audit is None:
+            return
+        try:
+            await self.audit.emit(AuditEventDraft(
+                pedido_id=pedido_id, etapa=etapa, tipo=event_type, detalhe=detail,
+                fonte="http_workflow", **kwargs,
+            ))
+        except Exception:
+            return
 
 
 __all__ = [

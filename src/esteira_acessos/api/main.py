@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from ..application.audit import AuditService
 from ..application.http_workflow import HttpWorkflowService
 from ..infrastructure.persistence.database import Database, DatabaseSettings
 from ..infrastructure.persistence.repositories import (
@@ -22,11 +23,13 @@ def create_app(
             database = Database(DatabaseSettings.from_environment())
             database.initialize()
             app.state.database = database
+            audit_repository = AuditoriaSqliteRepository(database)
             app.state.workflow_service = HttpWorkflowService(
                 PedidoSqliteRepository(database),
                 PendenciaSqliteRepository(database),
-                AuditoriaSqliteRepository(database),
+                audit_repository,
                 executor=workflow_executor,
+                audit=AuditService(audit_repository),
             )
         else:
             app.state.workflow_service = workflow_service

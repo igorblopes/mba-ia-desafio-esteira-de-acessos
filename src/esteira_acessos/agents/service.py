@@ -10,6 +10,8 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+from ..application.audit import AuditEventDraft, AuditService
+from ..domain.enums import EtapaAuditoria
 from ..domain.models import PedidoInterpretado
 from .agent import create_interpretation_agent
 from .config import AgentConfigurationError, AgentSettings
@@ -43,8 +45,12 @@ def parse_structured_output(text: str) -> PedidoInterpretado:
 
 
 class InterpretationService:
-    def __init__(self, settings: AgentSettings | None = None, runner: Runner | None = None, session_service=None):
+    def __init__(
+        self, settings: AgentSettings | None = None, runner: Runner | None = None,
+        session_service=None, audit: AuditService | None = None,
+    ):
         self.settings = settings or AgentSettings.from_environment()
+        self.audit = audit
         self._runner = runner
         if runner is None:
             agent = create_interpretation_agent(self.settings)
@@ -75,8 +81,10 @@ class InterpretationService:
         except AgentConfigurationError:
             raise
         except Exception as exc:
+            await self._audit(request, "interpretacao_falhou", {"error": type(exc).__name__})
             raise ModelExecutionError("falha na execução do agente de interpretação") from exc
         pedido = parse_structured_output(self._extract_text(events))
+        await self._audit(request, "pedido_estruturado", pedido.model_dump(mode="json"))
         return InterpretationResult(
             pedido=pedido,
             metrics=InterpretationMetrics(
@@ -86,6 +94,19 @@ class InterpretationService:
                 latency_ms=(time.perf_counter() - started) * 1000,
             ),
         )
+
+    async def _audit(self, request: InterpretationRequest, event_type: str, detail: object) -> None:
+        if self.audit is None:
+            return
+        try:
+            await self.audit.emit(AuditEventDraft(
+                pedido_id=request.pedido_id, etapa=EtapaAuditoria.INTERPRETACAO,
+                tipo=event_type, detalhe=detail, fonte="interpretation_service",
+                session_id=request.session_id,
+            ))
+        except Exception:
+            # Auditoria não deve repetir nem alterar uma chamada ao modelo.
+            return
 
     @staticmethod
     def _extract_text(events) -> str:

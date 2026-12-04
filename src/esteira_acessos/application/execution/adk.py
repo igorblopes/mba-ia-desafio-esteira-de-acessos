@@ -11,11 +11,14 @@ from google.adk.sessions.sqlite_session_service import SqliteSessionService
 from google.adk.workflow import Workflow
 from google.genai import types
 
+from ...application.audit import AuditEventDraft, AuditService
+from ...domain.enums import EtapaAuditoria
 from ...domain.models import Pedido, Pendencia
 from ...infrastructure.persistence.repositories import (
     PendenciaSqliteRepository, SessaoPedidoSqliteRepository,
 )
 from ...workflows.main_graph import MainWorkflowInput
+from ...infrastructure.adk import AuditPlugin
 from .durable import DurableExecutionService, ExecutionCorrelationError
 
 
@@ -62,6 +65,8 @@ class ADKWorkflowExecution:
         pendencias: PendenciaSqliteRepository | None = None,
         settings: ADKExecutionSettings | None = None,
         project_result: ResultProjector | None = None,
+        audit: AuditService | None = None,
+        plugins: list | None = None,
     ):
         self.workflow = workflow
         self.session_service = session_service
@@ -70,7 +75,11 @@ class ADKWorkflowExecution:
         self.pendencias = pendencias
         self.settings = settings or ADKExecutionSettings()
         self.project_result = project_result or self._missing_projector
-        self.app = App(name=self.settings.app_name, root_agent=workflow)
+        configured_plugins = list(plugins or ())
+        if audit is not None:
+            configured_plugins.append(AuditPlugin(audit, sessions))
+        self.app = App(name=self.settings.app_name, root_agent=workflow, plugins=configured_plugins)
+        self.audit = audit
 
     def _runner(self) -> Runner:
         return Runner(app=self.app, session_service=self.session_service)
@@ -116,6 +125,11 @@ class ADKWorkflowExecution:
         ) is None:
             raise ADKExecutionError("sessão ADK persistida não foi encontrada")
         await self.executions.resume(pedido.pedido_id, interrupt_id=interrupt_id)
+        await self._audit(
+            pedido.pedido_id, "workflow_retomado", EtapaAuditoria.OPERACAO,
+            {"interrupt_id": interrupt_id, "session_id": association["session_id"]},
+            session_id=association["session_id"], invocation_id=reference.invocation_id,
+        )
         payload = self._response_payload(resposta)
         response = types.Content(
             role="user",
@@ -186,8 +200,34 @@ class ADKWorkflowExecution:
                     await self.pendencias.associar_interrupcao(
                         pending.pendencia_id, observation.interrupt_id, session_id=session_id,
                     )
+            await self._audit(
+                pedido_id, "request_input_emitido", EtapaAuditoria.PENDENCIA,
+                {"interrupt_id": observation.interrupt_id}, session_id=session_id,
+                invocation_id=observation.invocation_id,
+            )
+            await self._audit(
+                pedido_id, "workflow_suspenso", EtapaAuditoria.OPERACAO,
+                {"interrupt_id": observation.interrupt_id}, session_id=session_id,
+                invocation_id=observation.invocation_id,
+            )
         else:
             await self.executions.complete(pedido_id)
+            await self._audit(
+                pedido_id, "workflow_concluido", EtapaAuditoria.CONCLUSAO,
+                {"output_present": observation.output is not None}, session_id=session_id,
+                invocation_id=observation.invocation_id,
+            )
+
+    async def _audit(
+        self, pedido_id: str, event_type: str, etapa: EtapaAuditoria, detail: object,
+        *, session_id: str | None = None, invocation_id: str | None = None,
+    ) -> None:
+        if self.audit is None:
+            return
+        await self.audit.emit(AuditEventDraft(
+            pedido_id=pedido_id, etapa=etapa, tipo=event_type, detalhe=detail,
+            fonte="adk_execution", session_id=session_id, invocation_id=invocation_id,
+        ))
 
     @staticmethod
     def _node_name(observation: ExecutionObservation) -> str:

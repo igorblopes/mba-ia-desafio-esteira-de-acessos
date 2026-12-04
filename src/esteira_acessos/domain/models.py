@@ -332,8 +332,18 @@ class EventoAuditoria(ModeloDominio):
     etapa: EtapaAuditoria
     tipo: str
     detalhe: str
+    fonte: str = "dominio"
+    session_id: SessionId | None = None
+    execution_id: str | None = None
+    invocation_id: str | None = None
+    correlation_id: str | None = None
+    causation_id: str | None = None
+    node_id: str | None = None
+    branch_id: str | None = None
+    pendencia_id: PendenciaId | None = None
     sistema: SistemaExterno | None = None
     operacao_id: OperacaoId | None = None
+    tentativa_id: TentativaId | None = None
     tentativa: int | None = Field(default=None, ge=1)
     resultado: ResultadoSemantico | None = None
 

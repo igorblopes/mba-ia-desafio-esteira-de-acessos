@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from ...application.contracts import OperacaoRepository
-from ...domain.enums import EstadoOperacao, EstadoTentativa, ResultadoSemantico
+from ...application.audit import AuditEventDraft, AuditService
+from ...domain.enums import EtapaAuditoria, EstadoOperacao, EstadoTentativa, ResultadoSemantico
 from ...domain.models import OperacaoAcesso, ResultadoOperacao, TentativaOperacao
 from ...domain.value_objects import novo_id
 
@@ -33,10 +34,11 @@ class RetryPolicy:
 
 
 class ResilientOperationExecutor:
-    def __init__(self, repository: OperacaoRepository | None = None, policy: RetryPolicy | None = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
+    def __init__(self, repository: OperacaoRepository | None = None, policy: RetryPolicy | None = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, audit: AuditService | None = None):
         self.repository = repository
         self.policy = policy or RetryPolicy()
         self._sleep = sleep
+        self.audit = audit
 
     async def executar(
         self,
@@ -58,6 +60,7 @@ class ResilientOperationExecutor:
             operacao.tentativas = operacao.tentativas + (attempt,)
             operacao.estado = EstadoOperacao.EM_EXECUCAO
             await self._save(operacao)
+            await self._audit(operacao, "chamada_externa_iniciada", attempt)
             try:
                 outcome = await tentativa(operacao)
             except Exception as exc:
@@ -66,6 +69,7 @@ class ResilientOperationExecutor:
             else:
                 detail = outcome.detalhe
             self._close_attempt(operacao, number, outcome, detail)
+            await self._audit(operacao, "chamada_externa_concluida" if outcome else "chamada_externa_falhou", operacao.tentativas[-1], outcome)
             if outcome is None:
                 return await self._finalizar(operacao, None, EstadoOperacao.FALHOU, detail)
             if outcome.semantico in {ResultadoSemantico.CRIADO, ResultadoSemantico.JA_EXISTENTE,
@@ -74,8 +78,11 @@ class ResilientOperationExecutor:
             if outcome.semantico == ResultadoSemantico.RESULTADO_AMBIGUO:
                 operacao.estado = EstadoOperacao.AGUARDANDO_RECONCILIACAO
                 await self._save(operacao)
+                await self._audit(operacao, "reconciliacao_iniciada", operacao.tentativas[-1], outcome)
                 if reconciliar:
                     resolved = await reconciliar(operacao)
+                    if resolved is not None:
+                        await self._audit(operacao, "reconciliacao_concluida", operacao.tentativas[-1], resolved)
                     if resolved and resolved.semantico in {ResultadoSemantico.CRIADO, ResultadoSemantico.JA_EXISTENTE,
                                                            ResultadoSemantico.REMOVIDO, ResultadoSemantico.JA_AUSENTE}:
                         return await self._finalizar(operacao, resolved, EstadoOperacao.CONCLUIDA)
@@ -84,6 +91,7 @@ class ResilientOperationExecutor:
                 return await self._finalizar(operacao, outcome, EstadoOperacao.FALHOU)
             operacao.estado = EstadoOperacao.AGUARDANDO_RETENTATIVA
             await self._save(operacao)
+            await self._audit(operacao, "retentativa_programada", operacao.tentativas[-1])
             await self._sleep(self.policy.backoff(number))
         raise AssertionError("executor terminou sem resultado")
 
@@ -112,3 +120,18 @@ class ResilientOperationExecutor:
     async def _save(self, operacao):
         if self.repository:
             await self.repository.salvar(operacao)
+
+    async def _audit(self, operacao, event_type: str, attempt, outcome=None) -> None:
+        if self.audit is None:
+            return
+        try:
+            await self.audit.emit(AuditEventDraft(
+                pedido_id=operacao.pedido_id, etapa=EtapaAuditoria.RECONCILIACAO if "reconcil" in event_type else EtapaAuditoria.OPERACAO,
+                tipo=event_type,
+                detalhe={"sistema": operacao.sistema.value, "recurso": operacao.recurso.recurso, "detalhe": getattr(outcome, "detalhe", None)},
+                fonte="resilient_executor", sistema=operacao.sistema,
+                operacao_id=operacao.operacao_id, tentativa_id=attempt.tentativa_id,
+                tentativa=attempt.numero, resultado=getattr(outcome, "semantico", None),
+            ))
+        except Exception:
+            return

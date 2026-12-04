@@ -83,7 +83,14 @@ def create_main_workflow(dependencies: MainWorkflowDependencies) -> Workflow:
         return MainInterpretationContext(entrada=node_input, pedido=interpreted.pedido)
 
     async def validar_pedido(node_input: MainInterpretationContext) -> MainValidationContext:
-        result = await dependencies.validator.validar(node_input.pedido)
+        try:
+            result = await dependencies.validator.validar(
+                node_input.pedido, pedido_id=node_input.entrada.pedido_id,
+                session_id=node_input.entrada.session_id,
+            )
+        except TypeError:
+            # Mantém compatibilidade com validadores injetados legados do domínio.
+            result = await dependencies.validator.validar(node_input.pedido)
         return MainValidationContext(
             entrada=node_input.entrada, pedido=node_input.pedido, validacao=result,
         )

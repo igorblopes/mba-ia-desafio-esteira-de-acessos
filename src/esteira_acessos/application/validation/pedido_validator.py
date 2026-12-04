@@ -5,7 +5,8 @@ import unicodedata
 from collections.abc import Mapping
 
 from ...application.contracts import DiretorioGateway
-from ...domain.enums import ResultadoConsulta, ResultadoValidacao, TipoPedido, TipoProblemaValidacao
+from ...application.audit import AuditEventDraft, AuditService
+from ...domain.enums import EtapaAuditoria, ResultadoConsulta, ResultadoValidacao, TipoPedido, TipoProblemaValidacao
 from ...domain.models import (
     Cargo, Colaborador, PedidoAdmissaoValidado, PedidoDesligamentoValidado,
     PedidoInterpretado, ProblemaValidacao, ResultadoValidacaoPedido,
@@ -35,10 +36,29 @@ def _texto(valor: str | None) -> str | None:
 class PedidoValidator:
     """Barreira determinística entre interpretação e qualquer execução."""
 
-    def __init__(self, diretorio: DiretorioGateway):
+    def __init__(self, diretorio: DiretorioGateway, audit: AuditService | None = None):
         self.diretorio = diretorio
+        self.audit = audit
 
-    async def validar(self, pedido: PedidoInterpretado) -> ResultadoValidacaoPedido:
+    async def validar(
+        self, pedido: PedidoInterpretado, *, pedido_id: str | None = None,
+        session_id: str | None = None,
+    ) -> ResultadoValidacaoPedido:
+        result = await self._validar_impl(pedido)
+        if self.audit is not None and pedido_id is not None:
+            try:
+                await self.audit.emit(AuditEventDraft(
+                    pedido_id=pedido_id, etapa=EtapaAuditoria.VALIDACAO,
+                    tipo="validacao_concluida", detalhe={
+                        "resultado": result.resultado.value,
+                        "problemas": [problem.model_dump(mode="json") for problem in result.problemas],
+                    }, fonte="pedido_validator", session_id=session_id,
+                ))
+            except Exception:
+                pass
+        return result
+
+    async def _validar_impl(self, pedido: PedidoInterpretado) -> ResultadoValidacaoPedido:
         pedido = self._normalizar_pedido(pedido)
         problemas = self._problemas_estruturais(pedido)
         if problemas:
