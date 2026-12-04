@@ -77,6 +77,13 @@ class EstadoAprovacao(StrEnum):
     RECUSADA = "recusada"
 
 
+class EstadoExecucaoWorkflow(StrEnum):
+    EXECUTANDO = "executando"
+    SUSPENSA = "suspensa"
+    RETOMADA = "retomada"
+    CONCLUIDA = "concluida"
+
+
 class EstadoTentativa(StrEnum):
     INICIADA = "iniciada"
     CONCLUIDA = "concluida"

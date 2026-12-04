@@ -9,6 +9,7 @@ from .repositories import (
     PendenciaSqliteRepository,
     PlanoSqliteRepository,
     SessaoPedidoSqliteRepository,
+    WorkflowExecutionSqliteRepository,
     create_adk_session_service,
 )
 from .state import PedidoStateManager
@@ -23,6 +24,7 @@ __all__ = [
     "PendenciaSqliteRepository",
     "PlanoSqliteRepository",
     "SessaoPedidoSqliteRepository",
+    "WorkflowExecutionSqliteRepository",
     "PedidoStateManager",
     "create_adk_session_service",
 ]

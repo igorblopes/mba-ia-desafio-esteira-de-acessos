@@ -104,6 +104,21 @@ CREATE TABLE IF NOT EXISTS pedido_sessoes (
     associado_em TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS workflow_execucoes (
+    pedido_id TEXT PRIMARY KEY REFERENCES pedidos(pedido_id) ON DELETE CASCADE,
+    app_name TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    session_id TEXT NOT NULL UNIQUE,
+    workflow_name TEXT NOT NULL,
+    estado TEXT NOT NULL,
+    interrupt_id TEXT,
+    invocation_id TEXT,
+    node_name TEXT,
+    atualizado_em TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_workflow_interrupt
+ON workflow_execucoes(interrupt_id) WHERE interrupt_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS pendencias (
     pendencia_id TEXT PRIMARY KEY,
     pedido_id TEXT NOT NULL REFERENCES pedidos(pedido_id),

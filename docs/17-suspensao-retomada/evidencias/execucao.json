@@ -1,0 +1,15 @@
+{
+  "status": "VALIDADO_RETOMADA_ENTRE_PROCESSOS",
+  "adk_version": "2.2.0",
+  "session_service": "SqliteSessionService",
+  "database": "SQLite configurável",
+  "script": "experimentos/adk/validar_retomada_processos.py",
+  "initial_process": {"pid": 35164, "session_id": "pass17-session-tiago", "suspended": true},
+  "resume_process": {"pid": 23376, "session_recovered": true, "same_session": true},
+  "request_input": true,
+  "decision_after_resume": {"approved": true},
+  "cross_process": true,
+  "official_http_api": "PENDENTE_PASSOS_20_21",
+  "full_admission_graph_resume": "PENDENTE_INTEGRACAO_FINAL",
+  "credentials_recorded": false
+}

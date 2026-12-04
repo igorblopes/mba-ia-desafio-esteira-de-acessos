@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from .enums import (
-    DecisaoAprovacao, EstadoAprovacao, EstadoOperacao, EstadoPendencia, EstadoPedido,
+    DecisaoAprovacao, EstadoAprovacao, EstadoExecucaoWorkflow, EstadoOperacao, EstadoPendencia, EstadoPedido,
     EstadoTentativa, EtapaAuditoria, ResultadoConsulta, ResultadoSemantico,
     SistemaExterno, SituacaoPublica, TipoOperacao, TipoPendencia, TipoPedido,
     ResultadoValidacao, TipoProblemaValidacao,
@@ -302,6 +302,21 @@ class DecisaoGestor(ModeloDominio):
     recursos_sensiveis: tuple[IdentidadeAcesso, ...]
     decidida_em: datetime
     estado: EstadoAprovacao = EstadoAprovacao.PENDENTE
+
+
+class ReferenciaExecucaoWorkflow(ModeloDominio):
+    """Checkpoint serializável que correlaciona negócio e execução ADK."""
+
+    pedido_id: PedidoId
+    app_name: str = Field(min_length=1)
+    user_id: str = Field(min_length=1)
+    session_id: SessionId
+    workflow_name: str = Field(min_length=1)
+    estado: EstadoExecucaoWorkflow = EstadoExecucaoWorkflow.EXECUTANDO
+    interrupt_id: str | None = None
+    invocation_id: str | None = None
+    node_name: str | None = None
+    atualizado_em: datetime
 
 
 class ResultadosPedido(ModeloDominio):

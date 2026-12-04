@@ -9,7 +9,7 @@ from pydantic import TypeAdapter
 from ...domain.models import (
     DecisaoGestor, EventoAuditoria, OperacaoAcesso, Pedido, Pendencia,
     PendenciaAprovacao, PlanoAcessos, ResultadoOperacao, RespostaAprovacao,
-    TentativaOperacao,
+    ReferenciaExecucaoWorkflow, TentativaOperacao,
 )
 from ...domain.enums import DecisaoAprovacao, EstadoAprovacao, EstadoPendencia
 from ...domain.value_objects import OperacaoId, PedidoId, PendenciaId, SessionId
@@ -103,6 +103,46 @@ class SessaoPedidoSqliteRepository:
         with self.database.connection() as connection:
             row = connection.execute("SELECT * FROM pedido_sessoes WHERE session_id = ?", (session_id,)).fetchone()
         return dict(row) if row else None
+
+
+class WorkflowExecutionSqliteRepository:
+    def __init__(self, database: Database):
+        self.database = database
+
+    async def salvar(self, reference: ReferenciaExecucaoWorkflow) -> None:
+        with self.database.transaction() as connection:
+            connection.execute(
+                """INSERT INTO workflow_execucoes
+                (pedido_id, app_name, user_id, session_id, workflow_name, estado,
+                 interrupt_id, invocation_id, node_name, atualizado_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(pedido_id) DO UPDATE SET
+                app_name=excluded.app_name, user_id=excluded.user_id,
+                session_id=excluded.session_id, workflow_name=excluded.workflow_name,
+                estado=excluded.estado, interrupt_id=excluded.interrupt_id,
+                invocation_id=excluded.invocation_id, node_name=excluded.node_name,
+                atualizado_em=excluded.atualizado_em""",
+                (
+                    reference.pedido_id, reference.app_name, reference.user_id,
+                    reference.session_id, reference.workflow_name, reference.estado.value,
+                    reference.interrupt_id, reference.invocation_id, reference.node_name,
+                    iso(reference.atualizado_em),
+                ),
+            )
+
+    async def obter_por_pedido(self, pedido_id: PedidoId) -> ReferenciaExecucaoWorkflow | None:
+        with self.database.connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM workflow_execucoes WHERE pedido_id=?", (pedido_id,)
+            ).fetchone()
+        return ReferenciaExecucaoWorkflow.model_validate(dict(row)) if row else None
+
+    async def obter_por_interrupt(self, interrupt_id: str) -> ReferenciaExecucaoWorkflow | None:
+        with self.database.connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM workflow_execucoes WHERE interrupt_id=?", (interrupt_id,)
+            ).fetchone()
+        return ReferenciaExecucaoWorkflow.model_validate(dict(row)) if row else None
 
 
 class PendenciaSqliteRepository:
