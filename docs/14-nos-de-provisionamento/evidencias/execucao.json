@@ -1,0 +1,22 @@
+{
+  "status": "VALIDADO_ESTRUTURALMENTE",
+  "adk_version": "2.2.0",
+  "nodes": ["provisionar_email", "provisionar_github", "provisionar_chat", "provisionar_nuvem"],
+  "input_schema": "ProvisioningInput",
+  "output_schema": "ProvisioningSystemResult",
+  "llm_dependency": false,
+  "direct_adapter_calls": false,
+  "sensitive_bypass": false,
+  "official_simulator_workflow": "validacao_isolada_carla_mendes",
+  "adk_framework_instantiation": "validado",
+  "official_simulator_observed": {
+    "email": {"status": "concluido", "confirmed": 1},
+    "github": {"status": "concluido", "confirmed": 1},
+    "chat": {"status": "concluido", "confirmed": 3},
+    "nuvem": {"status": "aguardando_aprovacao", "confirmed": 3, "deferred_sensitive": 1},
+    "sensitive_external_attempts": 0,
+    "writes": 8,
+    "simulator_reset": true
+  },
+  "credentials_recorded": false
+}
