@@ -1,0 +1,9 @@
+{
+  "status": "PARCIAL",
+  "adk_version": "2.2.0",
+  "model": "gemini-3.8-flash",
+  "tools": [],
+  "controlled_structural_cases": 5,
+  "gemini_execution": "PARCIAL_FALHA_CONTROLADA_STRUCTURED_OUTPUT",
+  "secrets_recorded": false
+}
