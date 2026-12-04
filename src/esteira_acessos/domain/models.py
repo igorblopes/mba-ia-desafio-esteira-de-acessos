@@ -43,11 +43,17 @@ class Time(ModeloDominio):
     nome: str
     gestor_id: str | None = None
     gestor_nome: str | None = None
+    gestor_email: str | None = None
 
 
 class Cargo(ModeloDominio):
     id: str
     nome: str
+    niveis: tuple[str, ...] = ()
+
+
+class CatalogoCargos(ModeloDominio):
+    cargos: tuple[Cargo, ...] = ()
     niveis: tuple[str, ...] = ()
 
 

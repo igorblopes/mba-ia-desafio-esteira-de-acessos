@@ -5,8 +5,8 @@ from typing import Protocol, Sequence
 
 from ..domain.enums import ResultadoConsulta, SistemaExterno
 from ..domain.models import (
-    Colaborador, EventoAuditoria, OperacaoAcesso, Pedido, Pendencia,
-    ResultadoOperacao, Time, Cargo,
+    CatalogoCargos, Colaborador, EventoAuditoria, OperacaoAcesso, Pedido,
+    Pendencia, ResultadoOperacao, Time, Cargo,
 )
 from ..domain.value_objects import OperacaoId, PedidoId, PendenciaId, SessionId
 
@@ -37,7 +37,7 @@ class AuditoriaRepository(Protocol):
 class DiretorioGateway(Protocol):
     async def listar_times(self) -> Sequence[Time]: ...
     async def consultar_time(self, identificador: str) -> tuple[ResultadoConsulta, Time | None]: ...
-    async def listar_cargos(self) -> Sequence[Cargo]: ...
+    async def listar_cargos(self) -> CatalogoCargos: ...
     async def consultar_colaborador(self, identificador: str) -> tuple[ResultadoConsulta, Colaborador | None]: ...
     async def consultar_gestor(self, time_id: str) -> tuple[ResultadoConsulta, Colaborador | None]: ...
 
